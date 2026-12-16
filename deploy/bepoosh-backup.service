@@ -1,0 +1,13 @@
+[Unit]
+Description=Back up the Bepoosh database
+
+[Service]
+Type=oneshot
+User=bepoosh
+Group=bepoosh
+ExecStart=/usr/bin/python3 /opt/bepoosh/deploy/backup.py /opt/bepoosh/data/bepoosh.sqlite3 /opt/bepoosh/backups
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/opt/bepoosh/data /opt/bepoosh/backups

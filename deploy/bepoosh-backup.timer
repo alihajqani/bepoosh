@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily Bepoosh database backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Asia/Tehran
+Persistent=true
+
+[Install]
+WantedBy=timers.target
