@@ -168,7 +168,7 @@ def shop_panel(name: str, link: str, report: dict, quota: int, days: int, percen
             f"پورسانت کل: {fa(report['earned'])} تومان\n"
             f"تسویه‌شده: {fa(report['paid'])} تومان\n"
             f"طلب شما: {fa(report['due'])} تومان\n\n"
-            f"پورسانت: {fa(percent)} درصد از خرج هر مشتری تا {fa(months_days)} روز. "
+            f"پورسانت: {fa(percent)} درصد از هر شارژ کیف پول مشتری تا {fa(months_days)} روز. "
             f"تسویه از {fa(payout_min)} تومان به بالا انجام می‌شود.\n"
             f"{plan}\n\n"
             f"با اشتراک ۳۰ روزه، مشتری‌هایتان لباس را رایگان امتحان می‌کنند.")

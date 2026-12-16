@@ -32,19 +32,23 @@ def test_only_admin_makes_shops(env):
     assert db.shop("myshop")["name"] == "My Shop" and "?start=myshop" in bale.texts(ADMIN)[-1]
 
 
-def test_commission_on_money_spent_only_and_payout_capped(env):
+def test_commission_on_top_up_not_on_spending_and_payout_capped(env):
     bot, bale, ai, db = env
     make_shop(bot)
     arrive(bot, 1)
     try_on(bot)
-    bot.handle({"message": msg(1, photo="g2")})  # the two free tries earn nothing
     assert db.shop_report("myshop")["earned"] == 0
     top_up(bot, db, 1)
-    bot.handle({"message": msg(1, photo="g2")})
-    assert db.shop_report("myshop") == {"users": 1, "sponsored": 0, "earned": 5_000, "paid": 0, "due": 5_000}
-    bot.handle({"message": msg(ADMIN, "/payout myshop 6000")})
+    earned = db.user(1)["balance"] * 20 // 100  # credited at once, before anything is spent
+    assert earned > 0 and db.shop_report("myshop") == {
+        "users": 1, "sponsored": 0, "earned": earned, "paid": 0, "due": earned}
+    for garment in ("g2", "g1", "g2"):  # two free tries, then one paid
+        bot.handle({"message": msg(1, photo=garment)})
+    assert db.shop_report("myshop")["earned"] == earned
+    assert db.stats()["commission_due_toman"] == earned
+    bot.handle({"message": msg(ADMIN, f"/payout myshop {earned + 1}")})
     assert db.shop_report("myshop")["paid"] == 0
-    bot.handle({"message": msg(ADMIN, "/payout myshop 5000")})
+    bot.handle({"message": msg(ADMIN, f"/payout myshop {earned}")})
     assert db.shop_report("myshop")["due"] == 0
 
 

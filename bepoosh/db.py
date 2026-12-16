@@ -53,6 +53,7 @@ ADDED_COLUMNS = {
     "jobs": ("shop TEXT", "ref TEXT", "commission INTEGER NOT NULL DEFAULT 0"),
     "shops": ("channel INTEGER", "claim TEXT"),
     "orders": ("shop TEXT", "tries INTEGER NOT NULL DEFAULT 0"),
+    "payments": ("ref TEXT", "commission INTEGER NOT NULL DEFAULT 0"),
 }
 
 
@@ -188,11 +189,6 @@ class DB:
                 return False
             c.execute("UPDATE jobs SET status=?, reason=?, finished_at=?, cost_usd=?, cost_toman=? WHERE id=?",
                       (status, reason, time.time(), cost_usd, cost_toman, job_id))
-            if status == "done" and job["kind"] == "paid":
-                user = c.execute("SELECT ref, ref_at FROM users WHERE id=?", (job["user_id"],)).fetchone()
-                if user["ref"] and time.time() - user["ref_at"] < self._ref_seconds:
-                    c.execute("UPDATE jobs SET ref=?, commission=? WHERE id=?",
-                              (user["ref"], job["charged"] * self._percent // 100, job_id))
             if status != "done":
                 if job["kind"] == "shop":
                     c.execute("UPDATE shops SET quota=quota+1 WHERE code=?", (job["shop"],))
@@ -240,7 +236,8 @@ class DB:
             order = c.execute("SELECT * FROM orders WHERE payload=?", (payload,)).fetchone()
             ok = order and order["user_id"] == user_id and order["rial"] == rial
             toman = order["toman"] if ok else 0
-            c.execute("INSERT INTO payments VALUES(?,?,?,?,?,?,?)",
+            c.execute("INSERT INTO payments(charge_id, user_id, payload, rial, toman, provider_id, created_at) "
+                      "VALUES(?,?,?,?,?,?,?)",
                       (charge_id, user_id, payload, rial, toman, provider_id, time.time()))
             if toman and order["shop"]:
                 now = time.time()
@@ -249,6 +246,11 @@ class DB:
                           "expires_at=? WHERE code=?", (now, order["tries"], now + PLAN_SECONDS, order["shop"]))
             elif toman:
                 c.execute("UPDATE users SET balance=balance+? WHERE id=?", (toman, user_id))
+                # The shop earns on the top-up itself, not on what is later spent.
+                user = c.execute("SELECT ref, ref_at FROM users WHERE id=?", (user_id,)).fetchone()
+                if user["ref"] and time.time() - user["ref_at"] < self._ref_seconds:
+                    c.execute("UPDATE payments SET ref=?, commission=? WHERE charge_id=?",
+                              (user["ref"], toman * self._percent // 100, charge_id))
             return toman
 
     # shops: referral commission and monthly plans
@@ -294,7 +296,8 @@ class DB:
 
     def shop_report(self, code: str) -> dict[str, int]:
         one = lambda sql: self._one(sql, code)[0] or 0  # noqa: E731
-        earned = one("SELECT SUM(commission) FROM jobs WHERE ref=?")
+        earned = (one("SELECT SUM(commission) FROM payments WHERE ref=?")
+                  + one("SELECT SUM(commission) FROM jobs WHERE ref=?"))
         paid = one("SELECT SUM(toman) FROM payouts WHERE code=?")
         return {"users": one("SELECT COUNT(*) FROM users WHERE ref=? AND phone IS NOT NULL"),
                 "sponsored": one("SELECT COUNT(*) FROM jobs WHERE shop=? AND status='done'"),
@@ -357,7 +360,8 @@ class DB:
                                 "WHERE p.toman>0 AND o.shop IS NULL"),
             "plans_toman": one("SELECT SUM(p.toman) FROM payments p JOIN orders o USING(payload) "
                                "WHERE p.toman>0 AND o.shop IS NOT NULL"),
-            "commission_due_toman": one("SELECT SUM(commission) FROM jobs") - one("SELECT SUM(toman) FROM payouts"),
+            "commission_due_toman": one("SELECT SUM(commission) FROM payments")
+                                   + one("SELECT SUM(commission) FROM jobs") - one("SELECT SUM(toman) FROM payouts"),
             "wallets_toman": one("SELECT SUM(balance) FROM users"),
             "earned_toman": one("SELECT SUM(charged) FROM jobs WHERE status='done'"),
             "provider_cost_toman": one("SELECT SUM(cost_toman) FROM jobs"),

@@ -17,7 +17,7 @@ class Config:
     vision_model: str = "gemini-3.1-flash-lite"
     price_toman: int = 25_000  # what one try-on costs the user
     topups: tuple[int, ...] = (50_000, 100_000, 200_000)  # wallet top-up amounts, toman
-    commission_percent: int = 20  # of what a referred user spends
+    commission_percent: int = 20  # of what a referred user tops up
     commission_days: int = 180  # counted from the day the user arrived
     payout_min: int = 200_000
     shop_plans: tuple[tuple[int, int], ...] = ((100, 2_000_000), (300, 5_400_000))  # (try-ons, toman) per 30 days

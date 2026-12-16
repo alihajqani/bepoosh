@@ -18,7 +18,7 @@ Python 3.10+, only `requests` and `Pillow`. No local models, no GPU: every AI ca
 
 - Admin: `/newshop CODE OWNER_ID NAME` (the owner gets their id with `/id`), `/shops`, `/payout CODE TOMAN` (records a transfer made by hand; Bale documents no payout API).
 - Shop owner: `/shop` shows the link `https://ble.ir/<bot>?start=CODE`, referred users, commission due and the plan buttons.
-- Commission: `COMMISSION_PERCENT` of money a referred user actually spends, for `COMMISSION_DAYS`. New users only, first link wins.
+- Commission: `COMMISSION_PERCENT` of every wallet top-up a referred user pays, for `COMMISSION_DAYS`; spending it or admin-gifted credit earns nothing. New users only, first link wins.
 - Plan: 30 days of try-ons (`SHOP_PLANS`) that the shop's customers use for free, `SHOP_USER_LIMIT` each.
 - NOT verified: that Bale passes the `?start=` value to the bot. Fallback: the user sends `/code CODE` before sharing their phone.
 
