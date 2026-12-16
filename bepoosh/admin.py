@@ -1,6 +1,8 @@
 """Owner's panel inside the bot: numbers, shops, and support actions on one user. Only ADMIN_ID gets in."""
 from __future__ import annotations
 
+import secrets
+
 from . import texts
 from .shops import CODE
 
@@ -26,6 +28,11 @@ class AdminPanel:
         forwarded = any(k in msg for k in ("forward_from", "forward_from_chat", "forward_date"))
         if self._pending.get(admin) != "newshop" or not (forwarded or contact):
             return False
+        chat = msg.get("forward_from_chat") or {}
+        if chat.get("id") and not msg.get("forward_from"):
+            self._pending.pop(admin, None)
+            self.shop_for_channel(admin, chat)
+            return True
         sender = msg.get("forward_from") or {}
         if contact.get("user_id"):
             sender = {**contact, "id": contact["user_id"]}
@@ -38,15 +45,32 @@ class AdminPanel:
             code = owned[0]["code"]
             self.bale.send(admin, texts.shop_exists(owned[0]["name"], self.shop_link(code)))
             return True
-        number = 1
-        while self.db.shop(f"shop{number}"):
-            number += 1
-        code = f"shop{number}"
+        code = self.free_code()
         name = " ".join(filter(None, (sender.get("first_name"), sender.get("last_name")))).strip()
         name = (name or sender.get("username") or code)[:40]
         self.db.add_shop(code, sender["id"], name)
         self.bale.send(admin, texts.shop_made(name, self.shop_link(code)))
         return True
+
+    def shop_for_channel(self, admin: int, chat: dict) -> None:
+        shop = self.db.channel_shop(chat["id"])
+        if not shop:
+            username = (chat.get("username") or "").lower()
+            code = username if CODE.match(username) and not self.db.shop(username) else self.free_code()
+            self.db.add_channel_shop(code, chat["id"], (chat.get("title") or code)[:40], secrets.token_hex(8))
+            shop = self.db.shop(code)
+        self.bale.send(admin, texts.shop_made(shop["name"], self.shop_link(shop["code"])))
+        if shop["claim"]:
+            self.send_claim(admin, shop)
+
+    def send_claim(self, admin: int, shop) -> None:
+        self.bale.send(admin, texts.claim_note(self.shop_link(f"claim-{shop['claim']}"), shop["claim"]))
+
+    def free_code(self) -> str:
+        number = 1
+        while self.db.shop(f"shop{number}"):
+            number += 1
+        return f"shop{number}"
 
     def shop_link(self, code: str) -> str:
         return f"https://ble.ir/{self.username}?start={code}"
@@ -120,3 +144,5 @@ class AdminPanel:
             report = self.db.shop_report(shop["code"])
             rows = [[_button(texts.A_PAY, f"adm:pay:{shop['code']}")]] if report["due"] > 0 else None
             self.bale.send(admin, texts.shop_line(shop, report), rows)
+            if shop["claim"]:
+                self.send_claim(admin, shop)

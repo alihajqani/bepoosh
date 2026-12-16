@@ -96,3 +96,23 @@ def test_forwarded_photo_outside_the_panel_is_still_a_photo(env):
     consent(bot, ADMIN)
     bot.handle({"message": msg(ADMIN, photo="p1", forward_from={"id": 77, "first_name": "x"})})
     assert db.user(ADMIN)["person_file"] == "p1" and not db.shops()
+
+
+def test_shop_from_a_channel_post_is_claimed_once(env):
+    bot, bale, ai, db = env
+    consent(bot, ADMIN)
+    channel = {"id": -100, "type": "channel", "title": "مزون بهار", "username": "Mezon_Bahar"}
+    for _ in range(2):  # forwarding twice makes one shop
+        press(bot, ADMIN, "adm:newshop")
+        bot.handle({"message": msg(ADMIN, "x", forward_from_chat=channel)})
+    assert len(db.shops()) == 1
+    shop = db.shop("mezon_bahar")
+    assert (shop["name"], shop["owner_id"]) == ("مزون بهار", 0)
+    assert f"claim-{shop['claim']}" in bale.texts(ADMIN)[-1]
+    say(bot, 5, "/start claim-wrong")
+    assert db.shop("mezon_bahar")["owner_id"] == 0
+    say(bot, 5, f"/start claim-{shop['claim']}")
+    say(bot, 6, f"/code claim-{shop['claim']}")
+    assert db.shop("mezon_bahar")["owner_id"] == 5
+    consent(bot, 5)
+    assert texts.M_SHOP in str(bot.keyboard(5))

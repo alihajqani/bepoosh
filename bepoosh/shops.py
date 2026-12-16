@@ -15,7 +15,10 @@ class ShopCommands:
 
     def arrive(self, user_id: int, code: str) -> None:
         code = code.lower()
-        if CODE.match(code) and self.db.refer(user_id, code):
+        if code.startswith("claim-"):
+            shop = self.db.claim_shop(code[6:], user_id)
+            self.bale.send(user_id, texts.claimed(shop["name"]) if shop else texts.CLAIM_USED)
+        elif CODE.match(code) and self.db.refer(user_id, code):
             shop = self.db.shop(code)
             self.bale.send(user_id, texts.arrived(shop["name"], self.db.sponsored(user_id)))
 

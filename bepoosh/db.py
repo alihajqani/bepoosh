@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ADDED_COLUMNS = {
     "users": ("ref TEXT", "ref_at REAL", "blocked INTEGER NOT NULL DEFAULT 0"),
     "jobs": ("shop TEXT", "ref TEXT", "commission INTEGER NOT NULL DEFAULT 0"),
+    "shops": ("channel INTEGER", "claim TEXT"),
     "orders": ("shop TEXT", "tries INTEGER NOT NULL DEFAULT 0"),
 }
 
@@ -255,6 +256,24 @@ class DB:
         with self._tx() as c:
             return c.execute("INSERT OR IGNORE INTO shops(code, owner_id, name, created_at) VALUES(?,?,?,?)",
                              (code, owner_id, name, time.time())).rowcount == 1
+
+    def add_channel_shop(self, code: str, channel: int, name: str, claim: str) -> None:
+        """A shop known only by its channel: it has no owner until someone uses the secret claim."""
+        with self._tx() as c:
+            c.execute("INSERT INTO shops(code, owner_id, name, created_at, channel, claim) VALUES(?,0,?,?,?,?)",
+                      (code, name, time.time(), channel, claim))
+
+    def channel_shop(self, channel: int) -> sqlite3.Row | None:
+        return self._one("SELECT * FROM shops WHERE channel=?", channel)
+
+    def claim_shop(self, claim: str, user_id: int) -> sqlite3.Row | None:
+        """Make the user the owner. A claim works once."""
+        with self._tx() as c:
+            shop = c.execute("SELECT code FROM shops WHERE claim=? AND owner_id=0", (claim,)).fetchone()
+            if not shop:
+                return None
+            c.execute("UPDATE shops SET owner_id=?, claim=NULL WHERE code=?", (user_id, shop["code"]))
+            return c.execute("SELECT * FROM shops WHERE code=?", (shop["code"],)).fetchone()
 
     def shop(self, code: str) -> sqlite3.Row | None:
         return self._one("SELECT * FROM shops WHERE code=?", code)
