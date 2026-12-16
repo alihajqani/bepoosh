@@ -78,10 +78,7 @@ HELP = """راهنما:
 ۲. عکس لباس را بفرستید.
 ۳. تصویر آماده را ببینید و لباس بعدی را امتحان کنید.
 
-دستورها:
-/wallet موجودی و شارژ کیف پول
-/me عوض کردن عکس خودتان
-/delete پاک کردن عکس ذخیره‌شده‌ی شما"""
+بقیه‌ی کارها با دکمه‌های زیر انجام می‌شود."""
 
 
 ASK_PHONE = "برای فعال شدن حساب و گرفتن امتحان رایگان، شماره‌ی تلفن بله‌ی خودتان را بفرستید. فقط دکمه‌ی پایین را بزنید."
@@ -190,3 +187,70 @@ def plan_description(tries: int, name: str) -> str:
 
 def plan_paid(tries: int) -> str:
     return f"اشتراک فعال شد: {fa(tries)} امتحان به فروشگاه شما اضافه شد و ۳۰ روز اعتبار دارد."
+
+M_WALLET = "👛 کیف پول"
+M_NEW_PHOTO = "📷 عکس جدید از خودم"
+M_DELETE = "🗑 پاک کردن عکس من"
+M_HELP = "❓ راهنما"
+M_SHOP = "🏪 فروشگاه من"
+M_PANEL = "🛠 پنل مدیریت"
+MENU_COMMANDS = {M_WALLET: "/wallet", M_NEW_PHOTO: "/me", M_DELETE: "/delete", M_HELP: "/help",
+                 M_SHOP: "/shop", M_PANEL: "/panel"}
+MENU_READY = "دکمه‌ها پایین صفحه آماده‌اند."
+BLOCKED = "دسترسی شما به ربات بسته شده است. برای پیگیری به پشتیبانی پیام بدهید."
+
+ADMIN_TITLE = "پنل مدیریت"
+A_STATS = "📊 آمار"
+A_SHOPS = "🏪 فروشگاه‌ها"
+A_USER = "👤 جستجوی کاربر"
+A_NEWSHOP = "➕ فروشگاه جدید"
+A_GIFT_FREE = "🎁 یک امتحان رایگان"
+A_BLOCK = "⛔ مسدود کردن"
+A_UNBLOCK = "✅ رفع مسدودی"
+A_PAY = "ثبت تسویه"
+A_CONFIRM = "بله، واریز کرده‌ام"
+A_ASK_USER = "شناسه‌ی بله یا شماره‌ی موبایل کاربر را بفرستید."
+A_ASK_SHOP = "در یک پیام بفرستید: کد، شناسه‌ی فروشنده و نام. کد فقط حروف کوچک انگلیسی و عدد است.\nمثال:\nmezon1 123456789 مزون بهار"
+A_NOT_FOUND = "کاربری پیدا نشد."
+A_CODE_TAKEN = "این کد قبلاً گرفته شده است."
+A_NO_SHOPS = "هنوز فروشگاهی ثبت نشده است."
+A_PAYOUT_OK = "تسویه ثبت شد."
+A_PAYOUT_NO = "ثبت نشد. مبلغ بیشتر از طلب فعلی است یا قبلاً ثبت شده."
+
+
+def shop_made(link: str) -> str:
+    return "فروشگاه ساخته شد. لینک اختصاصی:\n" + link
+
+
+def gift_money(toman: int) -> str:
+    return f"💰 افزودن {fa(toman)} تومان"
+
+
+def user_card(user, done: int) -> str:
+    status = "مسدود" if user["blocked"] else "فعال"
+    return (f"کاربر {user['id']}\nشماره: {user['phone'] or 'ثبت نشده'}\nوضعیت: {status}\n"
+            f"موجودی: {fa(user['balance'])} تومان\nامتحان رایگان: {fa(user['free'])}\n"
+            f"امتحان‌های انجام‌شده: {fa(done)}")
+
+
+def shop_line(shop, report: dict) -> str:
+    return (f"«{shop['name']}» ({shop['code']})\nفروشنده: {shop['owner_id']}\n"
+            f"مشتری: {fa(report['users'])}، سهمیه: {fa(shop['quota'])}\n"
+            f"طلب: {fa(report['due'])} تومان، تسویه‌شده: {fa(report['paid'])} تومان")
+
+
+def confirm_payout(code: str, due: int) -> str:
+    return f"{fa(due)} تومان را برای فروشگاه {code} واریز کرده‌اید؟"
+
+
+STAT_NAMES = {
+    "users": "کاربران", "with_phone": "با شماره", "buyers": "خریداران", "done": "کل امتحان‌ها",
+    "done_today": "امتحان امروز", "rejected_today": "رد شده‌ی امروز", "failed_today": "ناموفق امروز",
+    "topups_toman": "کل شارژها (تومان)", "plans_toman": "کل اشتراک‌ها (تومان)",
+    "commission_due_toman": "پورسانت بدهکار (تومان)", "wallets_toman": "موجودی کیف پول‌ها (تومان)",
+    "earned_toman": "مصرف کاربران (تومان)", "provider_cost_toman": "هزینه‌ی AvalAI (تومان)",
+}
+
+
+def stats(values: dict) -> str:
+    return "\n".join(f"{STAT_NAMES.get(k, k)}: {fa(v)}" for k, v in values.items())

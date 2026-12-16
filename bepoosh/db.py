@@ -40,13 +40,16 @@ CREATE TABLE IF NOT EXISTS shops(
   quota INTEGER NOT NULL DEFAULT 0 CHECK(quota >= 0), expires_at REAL NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS payouts(
   id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, toman INTEGER NOT NULL, created_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS grants(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, free INTEGER NOT NULL,
+  toman INTEGER NOT NULL, created_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
 # Columns added after the first version; added to an existing database on start.
 ADDED_COLUMNS = {
-    "users": ("ref TEXT", "ref_at REAL"),
+    "users": ("ref TEXT", "ref_at REAL", "blocked INTEGER NOT NULL DEFAULT 0"),
     "jobs": ("shop TEXT", "ref TEXT", "commission INTEGER NOT NULL DEFAULT 0"),
     "orders": ("shop TEXT", "tries INTEGER NOT NULL DEFAULT 0"),
 }
@@ -286,6 +289,30 @@ class DB:
             with self._tx() as c:
                 c.execute("INSERT INTO payouts(code, toman, created_at) VALUES(?,?,?)", (code, toman, time.time()))
             return True
+
+    # support actions from the admin panel
+    def find_user(self, query: str) -> sqlite3.Row | None:
+        """By Bale id or phone number; never creates a user."""
+        digits = "".join(str(int(ch)) for ch in query if ch.isdecimal())
+        if not digits or len(digits) > 15:
+            return None
+        phone = "98" + digits[-10:] if len(digits) >= 10 else ""
+        return (self._one("SELECT * FROM users WHERE id=?", int(digits))
+                or self._one("SELECT * FROM users WHERE phone=?", phone))
+
+    def done_count(self, user_id: int) -> int:
+        return self._one("SELECT COUNT(*) FROM jobs WHERE user_id=? AND status='done'", user_id)[0]
+
+    def grant(self, user_id: int, free: int = 0, toman: int = 0) -> None:
+        with self._tx() as c:
+            if c.execute("UPDATE users SET free=free+?, balance=balance+? WHERE id=?",
+                         (free, toman, user_id)).rowcount:
+                c.execute("INSERT INTO grants(user_id, free, toman, created_at) VALUES(?,?,?,?)",
+                          (user_id, free, toman, time.time()))
+
+    def set_blocked(self, user_id: int, blocked: bool) -> None:
+        with self._tx() as c:
+            c.execute("UPDATE users SET blocked=? WHERE id=?", (int(blocked), user_id))
 
     # bookkeeping
     def offset(self) -> int | None:

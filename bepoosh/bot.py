@@ -9,6 +9,7 @@ import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
 from . import images, texts
+from .admin import AdminPanel
 from .ai import Cost, Provider, ProviderError
 from .bale import Bale, BaleError
 from .config import Config
@@ -32,9 +33,10 @@ def iran_mobile(raw: str) -> str | None:
     return digits if IRAN_MOBILE.match(digits) else None
 
 
-class Bot(ShopCommands):
+class Bot(ShopCommands, AdminPanel):
     def __init__(self, config: Config, bale: Bale, db: DB, ai: Provider, username: str = "bepoosh_bot"):
         self.username = username
+        self._pending: dict[int, str] = {}  # panel questions waiting for the admin's answer
         self.cfg, self.bale, self.db, self.ai = config, bale, db, ai
         self.pool = ThreadPoolExecutor(max_workers=config.workers)
         self._alerted: dict[str, float] = {}
@@ -84,11 +86,19 @@ class Bot(ShopCommands):
             return self.on_paid(user_id, msg["successful_payment"])
         text = (msg.get("text") or "").strip()
         command = text.split()[0].split("@")[0].lower() if text.startswith("/") else ""
+        command = texts.MENU_COMMANDS.get(text, command)
         if command == "/id":
             return self.bale.send(user_id, str(user_id))
         if command == "/stats" and user_id == self.cfg.admin_id:
             return self.bale.send(user_id, "\n".join(f"{k}: {v}" for k, v in self.db.stats().items()))
-        args = text.split()[1:] if command else []
+        if user["blocked"]:
+            return self.bale.send(user_id, texts.BLOCKED)
+        if self.is_admin(user_id):
+            if command or msg.get("photo"):
+                self._pending.pop(user_id, None)  # a button or command cancels an open question
+            elif text and self.admin_input(user_id, text):
+                return
+        args = text.split()[1:] if text.startswith("/") else []
         if command in ("/start", "/code") and args:
             self.arrive(user_id, args[0])
         if user_id == self.cfg.admin_id and self.admin_command(user_id, command, args):
@@ -101,8 +111,15 @@ class Bot(ShopCommands):
             if msg.get("contact"):
                 return self.on_contact(user_id, msg["contact"])
             return self.ask_phone(user_id)
+        self.run_command(user_id, command, args, msg)
+
+    def run_command(self, user_id: int, command: str, args: list, msg: dict) -> None:
+        """Everything a ready user can do, from a typed command, a bottom button or an inline button."""
+        user = self.db.user(user_id)
+        if command == "/panel" and self.is_admin(user_id):
+            return self.show_panel(user_id)
         if command in ("/help", "/start"):
-            return self.bale.send(user_id, texts.HELP)
+            return self.send_menu(user_id)
         if command == "/shop":
             return self.show_shop(user_id)
         if command == "/code":
@@ -111,14 +128,32 @@ class Bot(ShopCommands):
             return self.show_wallet(user_id)
         if command == "/me":
             self.db.set_person(user_id, None)
-            return self.bale.send(user_id, texts.PERSON_RESET)
+            return self.bale.send(user_id, texts.PERSON_RESET, markup=self.keyboard(user_id))
         if command == "/delete":
             self.db.set_person(user_id, None)
-            return self.bale.send(user_id, texts.DELETED)
+            return self.bale.send(user_id, texts.DELETED, markup=self.keyboard(user_id))
         file_id = self._photo_id(msg)
         if file_id:
             return self.on_photo(user_id, file_id)
-        self.bale.send(user_id, texts.ASK_PERSON if not user["person_file"] else texts.GOT_PERSON)
+        self.bale.send(user_id, texts.ASK_PERSON if not user["person_file"] else texts.GOT_PERSON,
+                       markup=self.keyboard(user_id))
+
+    def menu_rows(self, user_id: int) -> list:
+        rows = [[texts.M_WALLET, texts.M_NEW_PHOTO], [texts.M_DELETE, texts.M_HELP]]
+        extra = [texts.M_SHOP] if self.db.shops(user_id) else []
+        if self.is_admin(user_id):
+            extra.append(texts.M_PANEL)
+        return rows + [extra] if extra else rows
+
+    def keyboard(self, user_id: int) -> dict:
+        return {"keyboard": [[{"text": label} for label in row] for row in self.menu_rows(user_id)]}
+
+    def send_menu(self, user_id: int) -> None:
+        """One message carries one markup: the first sets the bottom keyboard, the second has inline buttons."""
+        self.bale.send(user_id, texts.MENU_READY, markup=self.keyboard(user_id))
+        self.bale.send(user_id, texts.HELP, [
+            [{"text": label, "callback_data": "cmd:" + texts.MENU_COMMANDS[label]} for label in row]
+            for row in self.menu_rows(user_id)])
 
     def ask_phone(self, user_id: int) -> None:
         keyboard = {"keyboard": [[{"text": texts.BTN_PHONE, "request_contact": True}]]}
@@ -131,7 +166,7 @@ class Bot(ShopCommands):
         if not phone or (owner is not None and owner != user_id):
             return self.ask_phone_again(user_id)
         granted = self.db.verify_phone(user_id, phone)
-        self.bale.send(user_id, texts.phone_ok(granted), markup={"remove_keyboard": True})
+        self.bale.send(user_id, texts.phone_ok(granted), markup=self.keyboard(user_id))
         if not granted:
             self.show_wallet(user_id)
 
@@ -243,6 +278,15 @@ class Bot(ShopCommands):
             self.bale.call("answerCallbackQuery", callback_query_id=query["id"], retries=0)
         except BaleError:
             pass
+        user = self.db.user(user_id)
+        if user["blocked"]:
+            return self.bale.send(user_id, texts.BLOCKED)
+        if data.startswith("adm:"):
+            return self.admin_button(user_id, data)
+        if data.startswith("cmd:") and data[4:] in texts.MENU_COMMANDS.values():
+            if not user["consent_at"] or not user["phone"]:
+                return None
+            return self.run_command(user_id, data[4:], [], {})
         if data == "accept":
             user = self.db.user(user_id)
             self.db.accept_terms(user_id)
@@ -283,6 +327,7 @@ class Bot(ShopCommands):
     def on_pre_checkout(self, query: dict) -> None:
         ok = self.db.order_matches(query.get("invoice_payload", ""), query["from"]["id"],
                                    query.get("total_amount", -1))
+        ok = ok and not self.db.user(query["from"]["id"])["blocked"]
         self.bale.call("answerPreCheckoutQuery", pre_checkout_query_id=query["id"], ok=ok,
                        error_message=None if ok else texts.payment_problem(self.cfg.support_contact),
                        retries=2)

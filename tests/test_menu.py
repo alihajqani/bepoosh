@@ -1,0 +1,75 @@
+from bepoosh import texts
+from conftest import msg
+from test_bot import consent, accept
+
+ADMIN = 999
+
+
+def press(bot, user, data):
+    bot.handle({"callback_query": {"id": "q", "from": {"id": user}, "data": data}})
+
+
+def say(bot, user, text):
+    bot.handle({"message": msg(user, text)})
+
+
+def test_menu_has_bottom_and_inline_buttons_and_both_work(env):
+    bot, bale, ai, db = env
+    consent(bot)
+    say(bot, 1, "/start")
+    keyboard, inline = str(bale.markups[-2][1]), str(bale.sent[-1][2])
+    assert texts.M_WALLET in keyboard and "cmd:/wallet" in inline
+    assert texts.M_PANEL not in keyboard and "/delete" not in texts.HELP
+    say(bot, 1, texts.M_WALLET)
+    assert "topup:0" in str(bale.sent[-1][2])
+    bot.handle({"message": msg(1, photo="p1")})
+    press(bot, 1, "cmd:/delete")
+    assert db.user(1)["person_file"] is None
+
+
+def test_inline_button_does_not_skip_terms_or_phone(env):
+    bot, bale, ai, db = env
+    accept(bot)
+    before = len(bale.sent)
+    press(bot, 1, "cmd:/wallet")
+    assert len(bale.sent) == before
+
+
+def test_panel_is_admin_only(env):
+    bot, bale, ai, db = env
+    consent(bot, 1)
+    say(bot, 1, texts.M_PANEL)
+    assert "adm:" not in str(bale.sent[-1])
+    press(bot, 1, "adm:money:1")
+    press(bot, 1, "adm:newshop")
+    say(bot, 1, "evil 1 x")
+    assert db.user(1)["balance"] == 0 and db.shop("evil") is None
+
+
+def test_panel_shop_user_support_and_payout(env):
+    bot, bale, ai, db = env
+    consent(bot, ADMIN)
+    say(bot, ADMIN, texts.M_PANEL)
+    assert "adm:stats" in str(bale.sent[-1][2])
+    press(bot, ADMIN, "adm:newshop")
+    say(bot, ADMIN, "bad")  # asked again
+    say(bot, ADMIN, "mezon1 50 مزون بهار")
+    assert db.shop("mezon1")["name"] == "مزون بهار"
+    consent(bot, 1)
+    press(bot, ADMIN, "adm:find")
+    say(bot, ADMIN, "09120000001")
+    assert "adm:free:1" in str(bale.sent[-1][2])
+    press(bot, ADMIN, "adm:money:1")
+    press(bot, ADMIN, "adm:free:1")
+    assert (db.user(1)["balance"], db.user(1)["free"]) == (25_000, 3)
+    press(bot, ADMIN, "adm:block:1")
+    say(bot, 1, "/wallet")
+    assert bale.texts(1)[-1] == texts.BLOCKED
+    db._conn.execute("INSERT INTO jobs(user_id,kind,status,created_at,ref,commission) VALUES(1,'paid','done',0,'mezon1',5000)")
+    press(bot, ADMIN, "adm:shops")
+    press(bot, ADMIN, "adm:pay:mezon1")
+    press(bot, ADMIN, "adm:paid:mezon1:5000")
+    press(bot, ADMIN, "adm:paid:mezon1:5000")  # a second tap records nothing
+    assert db.shop_report("mezon1")["paid"] == 5000
+    press(bot, ADMIN, "adm:stats")
+    assert "کاربران" in bale.texts(ADMIN)[-1]

@@ -22,6 +22,10 @@ Python 3.10+, only `requests` and `Pillow`. No local models, no GPU: every AI ca
 - Plan: 30 days of try-ons (`SHOP_PLANS`) that the shop's customers use for free, `SHOP_USER_LIMIT` each.
 - NOT verified: that Bale passes the `?start=` value to the bot. Fallback: the user sends `/code CODE` before sharing their phone.
 
+## Menu and admin panel
+
+Users work with buttons (bottom keyboard and inline). The admin also gets a panel button: numbers, shops (create, record payouts), and per user: add one try-on of money or a free try, block. Money added this way is logged in the `grants` table.
+
 ## Run
 
 ```bash

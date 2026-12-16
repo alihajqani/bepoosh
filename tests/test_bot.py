@@ -220,7 +220,7 @@ def test_phone_grants_free_tries_once_per_number_and_hides_the_keyboard(env):
     accept(bot, 1)
     share_phone(bot, 1, "09123456789")
     assert (db.user(1)["phone"], db.user(1)["free"]) == ("989123456789", 2)
-    assert bale.markups[-1][1] == {"remove_keyboard": True} and "۲ امتحان رایگان" in bale.texts(1)[-1]
+    assert "کیف پول" in str(bale.markups[-1][1]) and "۲ امتحان رایگان" in bale.texts(1)[-1]
     accept(bot, 2)  # a second account with the same number
     share_phone(bot, 2, "+989123456789")
     assert db.user(2)["free"] == 0 and "قبلاً استفاده شده" in bale.texts(2)[-2]
