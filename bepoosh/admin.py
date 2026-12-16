@@ -20,6 +20,37 @@ class AdminPanel:
             [_button(texts.A_STATS, "adm:stats"), _button(texts.A_SHOPS, "adm:shops")],
             [_button(texts.A_USER, "adm:find"), _button(texts.A_NEWSHOP, "adm:newshop")]])
 
+    def shop_from_message(self, admin: int, msg: dict) -> bool:
+        """While a new shop is awaited, a forwarded message (or contact card) of the seller is enough."""
+        contact = msg.get("contact") or {}
+        forwarded = any(k in msg for k in ("forward_from", "forward_from_chat", "forward_date"))
+        if self._pending.get(admin) != "newshop" or not (forwarded or contact):
+            return False
+        sender = msg.get("forward_from") or {}
+        if contact.get("user_id"):
+            sender = {**contact, "id": contact["user_id"]}
+        if not sender.get("id") or sender.get("is_bot"):
+            self.bale.send(admin, texts.A_NO_SENDER)  # still waiting: forward another one or type it
+            return True
+        self._pending.pop(admin, None)
+        owned = self.db.shops(sender["id"])
+        if owned:
+            code = owned[0]["code"]
+            self.bale.send(admin, texts.shop_exists(owned[0]["name"], self.shop_link(code)))
+            return True
+        number = 1
+        while self.db.shop(f"shop{number}"):
+            number += 1
+        code = f"shop{number}"
+        name = " ".join(filter(None, (sender.get("first_name"), sender.get("last_name")))).strip()
+        name = (name or sender.get("username") or code)[:40]
+        self.db.add_shop(code, sender["id"], name)
+        self.bale.send(admin, texts.shop_made(name, self.shop_link(code)))
+        return True
+
+    def shop_link(self, code: str) -> str:
+        return f"https://ble.ir/{self.username}?start={code}"
+
     def admin_input(self, admin: int, text: str) -> bool:
         """The message answering a panel question. Returns True if one was waiting."""
         waiting = self._pending.pop(admin, None)
@@ -33,7 +64,7 @@ class AdminPanel:
                 self._pending[admin] = "newshop"
                 self.bale.send(admin, texts.A_ASK_SHOP)
             elif self.db.add_shop(code, int(args[1]), " ".join(args[2:])[:40]):
-                self.bale.send(admin, texts.shop_made(f"https://ble.ir/{self.username}?start={code}"))
+                self.bale.send(admin, texts.shop_made(" ".join(args[2:])[:40], self.shop_link(code)))
             else:
                 self.bale.send(admin, texts.A_CODE_TAKEN)
         return waiting is not None

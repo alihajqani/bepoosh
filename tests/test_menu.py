@@ -73,3 +73,26 @@ def test_panel_shop_user_support_and_payout(env):
     assert db.shop_report("mezon1")["paid"] == 5000
     press(bot, ADMIN, "adm:stats")
     assert "کاربران" in bale.texts(ADMIN)[-1]
+
+
+def test_new_shop_from_a_forwarded_message(env):
+    bot, bale, ai, db = env
+    consent(bot, ADMIN)
+    press(bot, ADMIN, "adm:newshop")
+    bot.handle({"message": msg(ADMIN, "سلام", forward_date=1)})  # sender unknown: keep waiting
+    assert not db.shops()
+    seller = {"id": 77, "first_name": "مزون", "last_name": "بهار"}
+    bot.handle({"message": msg(ADMIN, photo="p1", forward_from=seller, forward_date=1)})
+    shop = db.shop("shop1")
+    assert (shop["owner_id"], shop["name"]) == (77, "مزون بهار")
+    assert "?start=shop1" in bale.texts(ADMIN)[-1] and db.user(ADMIN)["person_file"] is None
+    press(bot, ADMIN, "adm:newshop")
+    bot.handle({"message": msg(ADMIN, forward_from=seller)})
+    assert len(db.shops()) == 1  # same seller: no second shop
+
+
+def test_forwarded_photo_outside_the_panel_is_still_a_photo(env):
+    bot, bale, ai, db = env
+    consent(bot, ADMIN)
+    bot.handle({"message": msg(ADMIN, photo="p1", forward_from={"id": 77, "first_name": "x"})})
+    assert db.user(ADMIN)["person_file"] == "p1" and not db.shops()

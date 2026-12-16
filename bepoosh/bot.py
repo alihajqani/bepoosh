@@ -94,6 +94,8 @@ class Bot(ShopCommands, AdminPanel):
         if user["blocked"]:
             return self.bale.send(user_id, texts.BLOCKED)
         if self.is_admin(user_id):
+            if self.shop_from_message(user_id, msg):
+                return
             if command or msg.get("photo"):
                 self._pending.pop(user_id, None)  # a button or command cancels an open question
             elif text and self.admin_input(user_id, text):
