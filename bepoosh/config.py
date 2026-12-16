@@ -1,0 +1,93 @@
+"""Settings, read from the environment and an optional .env file."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Config:
+    bale_token: str = ""
+    wallet_token: str = ""
+    avalai_key: str = ""
+    admin_id: int | None = None
+    support_contact: str = ""
+    image_model: str = "gemini-3.1-flash-lite-image"
+    vision_model: str = "gemini-3.1-flash-lite"
+    price_toman: int = 25_000  # what one try-on costs the user
+    topups: tuple[int, ...] = (50_000, 100_000, 200_000)  # wallet top-up amounts, toman
+    commission_percent: int = 20  # of what a referred user spends
+    commission_days: int = 180  # counted from the day the user arrived
+    payout_min: int = 200_000
+    shop_plans: tuple[tuple[int, int], ...] = ((100, 2_000_000), (300, 5_400_000))  # (try-ons, toman) per 30 days
+    shop_user_limit: int = 3  # sponsored try-ons one customer may use per plan period
+    avalai_rpm: int = 5  # requests per minute AvalAI allows this account (0 = no limit)
+    free_trials: int = 1
+    daily_free_limit: int = 50
+    daily_user_attempts: int = 30
+    workers: int = 4
+    db_path: str = "data/bepoosh.sqlite3"
+    bale_base: str = "https://tapi.bale.ai"
+    avalai_base: str = "https://api.avalai.ir/v1"
+
+
+def parse_topups(text: str) -> tuple[int, ...]:
+    amounts = []
+    for item in text.split(","):
+        item = item.strip()
+        if not item.isdigit() or not int(item):
+            raise ValueError(f"TOPUPS: expected whole toman amounts, got {item!r}")
+        amounts.append(int(item))
+    return tuple(amounts)
+
+
+def parse_plans(text: str) -> tuple[tuple[int, int], ...]:
+    plans = []
+    for item in text.split(","):
+        tries, sep, toman = item.strip().partition(":")
+        if not sep or not tries.isdigit() or not toman.isdigit() or not int(tries) or not int(toman):
+            raise ValueError(f"SHOP_PLANS: expected tries:toman, got {item!r}")
+        plans.append((int(tries), int(toman)))
+    return tuple(plans)
+
+
+def read_env_file(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    if not path.exists():
+        return values
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            values[key.strip()] = value.strip().strip("\"'")
+    return values
+
+
+def load(env_file: str = ".env") -> Config:
+    env = {**read_env_file(Path(env_file)), **os.environ}
+    get = lambda key, default: env.get(key) or default  # noqa: E731  (empty means default)
+    return Config(
+        bale_token=get("BALE_TOKEN", ""),
+        wallet_token=get("BALE_WALLET_TOKEN", ""),
+        avalai_key=get("AVALAI_API_KEY", ""),
+        admin_id=int(env["ADMIN_ID"]) if env.get("ADMIN_ID") else None,
+        support_contact=get("SUPPORT_CONTACT", ""),
+        image_model=get("IMAGE_MODEL", Config.image_model),
+        vision_model=get("VISION_MODEL", Config.vision_model),
+        price_toman=int(get("PRICE_TOMAN", str(Config.price_toman))),
+        topups=parse_topups(get("TOPUPS", "50000,100000,200000")),
+        commission_percent=int(get("COMMISSION_PERCENT", "20")),
+        commission_days=int(get("COMMISSION_DAYS", "180")),
+        payout_min=int(get("PAYOUT_MIN", "200000")),
+        shop_plans=parse_plans(get("SHOP_PLANS", "100:2000000,300:5400000")),
+        shop_user_limit=int(get("SHOP_USER_LIMIT", "3")),
+        avalai_rpm=int(get("AVALAI_RPM", str(Config.avalai_rpm))),
+        free_trials=int(get("FREE_TRIALS", "1")),
+        daily_free_limit=int(get("DAILY_FREE_LIMIT", "50")),
+        daily_user_attempts=int(get("DAILY_USER_ATTEMPTS", "30")),
+        workers=int(get("WORKERS", "4")),
+        db_path=get("DB_PATH", Config.db_path),
+        bale_base=get("BALE_API_BASE", Config.bale_base).rstrip("/"),
+        avalai_base=get("AVALAI_API_BASE", Config.avalai_base).rstrip("/"),
+    )

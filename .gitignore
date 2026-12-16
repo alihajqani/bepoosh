@@ -1,0 +1,11 @@
+.env
+data/
+__pycache__/
+.pytest_cache/
+.venv/
+*.jpg
+*.png
+results/
+test_images/
+*.jpeg
+*.sqlite3*
