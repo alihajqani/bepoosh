@@ -27,7 +27,7 @@ def test_a_phone_gives_free_tries_only_to_its_first_account(db):
     db.user(1); db.user(2)
     assert db.verify_phone(1, "989120000001") == 2
     assert db.verify_phone(2, "989120000001") == 0  # same number on a second account
-    assert db.user(2)["free"] == 0 and db.user(2)["phone"] == "989120000001"
+    assert db.user(2)["id"] == 1 and db.user(1)["free"] == 2  # one wallet per number
     assert db.verify_phone(1, "989120000009") == 0  # a phone is set once, a second call changes nothing
     assert db.user(1)["phone"] == "989120000001" and db.user(1)["free"] == 2
 

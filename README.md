@@ -1,4 +1,4 @@
-# Bepoosh (بپوش): virtual try-on bot for Bale
+# Bepoosh (بپوش): virtual try-on bot for Bale and Telegram
 
 User sends a photo of themselves, then a photo of a garment. The bot returns the person wearing it.
 Python 3.10+, only `requests` and `Pillow`. No local models, no GPU: every AI call goes to AvalAI.
@@ -6,7 +6,7 @@ Python 3.10+, only `requests` and `Pillow`. No local models, no GPU: every AI ca
 ## Flow
 
 1. `/start`: terms (adult only, own photo only, no underwear, photos go to an AI provider, phone is kept). Nothing works before the user accepts.
-   Then the user shares their phone with Bale's contact button (Iranian mobile only). The free tries (`FREE_TRIALS`) are given once per number.
+   Then the user shares their phone with the contact button (Iranian mobile only). The free tries (`FREE_TRIALS`) are given once per number.
 2. First photo = the person. It is remembered for 24 hours (only Bale's file id, never the picture). Next photos = garments.
 3. Per try-on: one free try or `PRICE_TOMAN` from the wallet is reserved, photos are downloaded, resized, stripped of EXIF/GPS, checked by a cheap vision model
    (one adult, a wearable non-underwear item), then the image model makes the result.
@@ -14,13 +14,23 @@ Python 3.10+, only `requests` and `Pillow`. No local models, no GPU: every AI ca
    AvalAI's own `estimated_cost` (USD and toman) of every request is stored per job, so `/stats` shows real cost against income.
 4. Pay as you go: `/wallet` shows the balance and top-up buttons (`TOPUPS`), paid with Bale Wallet (`sendInvoice`, amounts in rial = toman x 10).
 
+## Bale and Telegram together
+
+- One process runs both (`TELEGRAM_TOKEN` empty = Bale only). Never start a second copy on the same database: at start it refunds the running jobs of the first.
+- **One wallet per phone number.** Terms and the last photo belong to an account on one messenger; money, free tries, referral, limits and blocking belong to the phone number. A top-up in Bale can be spent in Telegram at once.
+- Both messengers may write the number with or without `+`; it is always stored as `98912...`.
+- The number must be proven, because it opens money: the contact has to carry the sender's own `user_id` and must not be forwarded. When an account joins an existing wallet, the other accounts are told.
+- Telegram takes no payments: its wallet and shop pages have a button to the Bale bot.
+- Admin rights are per messenger (`ADMIN_ID`, `TELEGRAM_ADMIN_ID`). Alerts go to both. `/newshop` takes an id of the messenger it is typed in.
+- An outage of one messenger does not stop the other; the admin is told after about a minute.
+
 ## Shops
 
 - Admin: `/newshop CODE OWNER_ID NAME` (the owner gets their id with `/id`), `/shops`, `/payout CODE TOMAN` (records a transfer made by hand; Bale documents no payout API).
-- Shop owner: `/shop` shows the link `https://ble.ir/<bot>?start=CODE`, referred users, commission due and the plan buttons.
-- Commission: `COMMISSION_PERCENT` of every wallet top-up a referred user pays, for `COMMISSION_DAYS`; spending it or admin-gifted credit earns nothing. New users only, first link wins.
+- Shop owner: `/shop` shows the links `https://ble.ir/<bot>?start=CODE` and `https://t.me/<bot>?start=CODE`, referred users, commission due and the plan buttons.
+- Commission: `COMMISSION_PERCENT` of every wallet top-up a referred user pays, for `COMMISSION_DAYS`; spending it or admin-gifted credit earns nothing. New users only, first link wins. This is per phone number: a Bale customer who opens a shop link in Telegram is not new. An owner earns nothing from their own top-ups.
 - Plan: 30 days of try-ons (`SHOP_PLANS`) that the shop's customers use for free, `SHOP_USER_LIMIT` each.
-- NOT verified: that Bale passes the `?start=` value to the bot. Fallback: the user sends `/code CODE` before sharing their phone.
+- `?start=` is documented by both messengers (docs.bale.ai/links). Fallback: the user sends `/code CODE` before sharing their phone.
 
 ## Menu and admin panel
 
@@ -60,10 +70,13 @@ An image request that times out is not sent again: AvalAI may already have made 
 
 - A real try-on from AvalAI: the request follows the docs' OpenAI-compatible format, but only a local fake server was tested. Run `python -m bepoosh try` first and look at 10 real photo pairs before selling anything.
 - Bale: `sendInvoice` with a JSON `prices` array, `reply_markup` in multipart, `PreCheckoutQuery`, and the wallet's real fee. Test with `BALE_WALLET_TOKEN=WALLET-TEST-1111111111111111`. The docs state no minimum or maximum invoice amount.
-- Bale's phone button (`request_contact`) is documented, but the docs do not say whether `phone_number` has a `+` or country code (the bot accepts all usual forms) or whether `contact.user_id` is always filled (the bot refuses a contact only when it names another user).
+- **Test before going live:** that Bale fills `contact.user_id` when the phone button is pressed. Its docs call the field optional, and without it nobody can register in Bale (the admin gets an alert that says so).
+- Telegram: only tested against a local fake server. Check that the server can reach `api.telegram.org`.
+- Telegram's rules say digital services sold in a bot must be paid in Telegram Stars. Whether the button to Bale is acceptable to them is not known.
+- Phone numbers are given to new people after some time. The new owner of a number would open the old owner's wallet; the old accounts get a message, nothing else prevents it.
 - Whether the AvalAI free credit covers image models.
 - Legal side in Iran (terms, payments to a personal wallet, handling people's photos) was not researched.
 
 ## Files
 
-`bepoosh/bot.py` handlers and job runner · `ai.py` AvalAI client · `bale.py` Bale client · `db.py` SQLite (wallet, phones, jobs with provider cost, payments, no photos) · `texts.py` all Persian text · `images.py` clean-up
+`bepoosh/bot.py` handlers and job runner · `ai.py` AvalAI client · `bale.py` client for Bale and Telegram · `hub.py` what both bots share · `accounts.py` account ids · `db.py` SQLite (wallet, phones, jobs with provider cost, payments, no photos) · `texts.py` all Persian text · `images.py` clean-up

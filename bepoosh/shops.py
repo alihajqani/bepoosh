@@ -11,7 +11,7 @@ CODE = re.compile(r"^[a-z0-9_]{3,20}$")
 
 
 class ShopCommands:
-    """Mixed into Bot; uses self.cfg, self.db, self.bale and self.username."""
+    """Mixed into Bot; uses self.cfg, self.db, self.bale, self.hub and self.account."""
 
     def arrive(self, user_id: int, code: str, typed: bool = False) -> None:
         """A shop link or a typed /code. Only a typed code gets an answer when it does nothing."""
@@ -30,8 +30,8 @@ class ShopCommands:
         if command == "/newshop":
             if len(args) < 3 or not CODE.match(args[0].lower()) or not args[1].isdigit():
                 reply = "/newshop CODE OWNER_ID NAME\nCODE: a-z 0-9 _ (3 to 20)"
-            elif self.db.add_shop(args[0].lower(), int(args[1]), " ".join(args[2:])[:40]):
-                reply = f"ok\nhttps://ble.ir/{self.username}?start={args[0].lower()}"
+            elif self.db.add_shop(args[0].lower(), self.account(int(args[1])), " ".join(args[2:])[:40]):
+                reply = f"ok\n{self.hub.links(args[0].lower())}"
             else:
                 reply = "this code is taken"
         elif command == "/shops":
@@ -55,17 +55,17 @@ class ShopCommands:
         for shop in shops:
             days = max(0, math.ceil((shop["expires_at"] - time.time()) / 86400))
             text = texts.shop_panel(
-                shop["name"], f"https://ble.ir/{self.username}?start={shop['code']}",
+                shop["name"], self.hub.links(shop["code"]),
                 self.db.shop_report(shop["code"]), shop["quota"], days, self.cfg.commission_percent,
                 self.cfg.commission_days, self.cfg.payout_min)
             rows = [[{"text": texts.plan_label(tries, toman), "callback_data": f"plan:{i}:{shop['code']}"}]
-                    for i, (tries, toman) in enumerate(self.cfg.shop_plans)] if self.cfg.wallet_token else None
+                    for i, (tries, toman) in enumerate(self.cfg.shop_plans)] if self.cfg.wallet_token else self.pay_elsewhere(texts.BTN_PLAN_BALE)
             self.bale.send(user_id, text, rows)
 
     def send_plan_invoice(self, user_id: int, data: str) -> None:
         _, index, code = (data.split(":", 2) + ["", ""])[:3]
         shop = self.db.shop(code)
-        if (not self.cfg.wallet_token or not shop or shop["owner_id"] != user_id
+        if (not self.cfg.wallet_token or not shop or shop["owner_id"] != self.db.user(user_id)["id"]
                 or not index.isdigit() or int(index) >= len(self.cfg.shop_plans)):
             return
         tries, toman = self.cfg.shop_plans[int(index)]

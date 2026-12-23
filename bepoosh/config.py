@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+
+from .accounts import TELEGRAM, account_id
 
 
 @dataclass(frozen=True)
@@ -30,6 +32,18 @@ class Config:
     db_path: str = "data/bepoosh.sqlite3"
     bale_base: str = "https://tapi.bale.ai"
     avalai_base: str = "https://api.avalai.ir/v1"
+    telegram_token: str = ""  # empty = no Telegram bot
+    telegram_admin_id: int | None = None
+    telegram_support: str = ""
+    telegram_base: str = "https://api.telegram.org"
+    telegram_proxy: str = ""
+
+
+def for_telegram(config: Config) -> Config:
+    """The same settings as the Telegram bot sees them. It takes no payments: people top up in Bale."""
+    admin = config.telegram_admin_id
+    return replace(config, admin_id=account_id(TELEGRAM, admin) if admin else None, wallet_token="",
+                   support_contact=config.telegram_support)
 
 
 def parse_topups(text: str) -> tuple[int, ...]:
@@ -102,6 +116,11 @@ def load(env_file: str = ".env") -> Config:
         db_path=get("DB_PATH", Config.db_path),
         bale_base=get("BALE_API_BASE", Config.bale_base).rstrip("/"),
         avalai_base=get("AVALAI_API_BASE", Config.avalai_base).rstrip("/"),
+        telegram_token=get("TELEGRAM_TOKEN", ""),
+        telegram_admin_id=int(env["TELEGRAM_ADMIN_ID"]) if env.get("TELEGRAM_ADMIN_ID") else None,
+        telegram_support=get("TELEGRAM_SUPPORT_CONTACT", ""),
+        telegram_base=get("TELEGRAM_API_BASE", Config.telegram_base).rstrip("/"),
+        telegram_proxy=get("TELEGRAM_PROXY", ""),
     )
     check_ranges(config)
     return config

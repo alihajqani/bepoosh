@@ -1,6 +1,9 @@
 """All user-facing Persian text lives here, so wording can change without touching logic."""
 from __future__ import annotations
 
+from .accounts import BALE, TELEGRAM, platform_of, raw_id
+
+PLATFORMS = {BALE: "بله", TELEGRAM: "تلگرام"}
 _FA = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 
 
@@ -25,7 +28,7 @@ WELCOME = """سلام! من «بپوش» هستم، پرو مجازی لباس.
 • عکس دیگران را بدون اجازه‌ی خودشان نفرستید.
 • لباس زیر و عکس نامناسب پردازش نمی‌شود.
 • عکس‌ها برای ساخت تصویر به یک سرویس هوش مصنوعی ارسال می‌شوند و روی سرور ما ذخیره نمی‌شوند.
-• شماره‌ی تلفن شما فقط برای جلوگیری از سوءاستفاده از امتحان رایگان و پشتیبانی نگه داشته می‌شود.
+• شماره‌ی تلفن شما نگه داشته می‌شود تا کیف پولتان در بله و تلگرام یکی باشد، از امتحان رایگان سوءاستفاده نشود و بتوانیم پشتیبانی کنیم.
 • نتیجه فقط یک تصویر تقریبی است و اندازه یا جنس پارچه را نشان نمی‌دهد.
 
 اگر موافقید، دکمه‌ی زیر را بزنید."""
@@ -92,7 +95,7 @@ HELP = """راهنما:
 بقیه‌ی کارها با دکمه‌های زیر انجام می‌شود."""
 
 
-ASK_PHONE = "برای فعال شدن حساب و گرفتن امتحان رایگان، شماره‌ی تلفن بله‌ی خودتان را بفرستید. فقط دکمه‌ی پایین را بزنید."
+ASK_PHONE = "برای فعال شدن حساب و گرفتن امتحان رایگان، شماره‌ی موبایل خودتان را بفرستید. فقط دکمه‌ی پایین را بزنید. هر شماره یک کیف پول دارد که در بله و تلگرام مشترک است."
 BTN_PHONE = "ارسال شماره‌ی من"
 PHONE_BAD = "شماره‌ی دریافتی معتبر نبود. فقط شماره‌ی موبایل ایرانی خودتان را با دکمه‌ی «ارسال شماره‌ی من» بفرستید."
 FIRST_PHOTO = "حالا یک عکس از خودتان بفرستید. بهتر است نور خوبی داشته باشد و بالاتنه یا کل بدن دیده شود."
@@ -101,14 +104,30 @@ FIRST_PHOTO = "حالا یک عکس از خودتان بفرستید. بهتر �
 def phone_ok(free: int) -> str:
     if free:
         return f"شماره‌ی شما ثبت شد و {fa(free)} امتحان رایگان گرفتید. " + FIRST_PHOTO
-    return "شماره‌ی شما ثبت شد. امتحان رایگان این شماره قبلاً استفاده شده است، اما با شارژ کیف پول می‌توانید ادامه دهید."
+    return "شماره‌ی شما ثبت شد. با شارژ کیف پول می‌توانید ادامه دهید."
 
 
 def tries(toman: int, price: int) -> int:
     return toman // price
 
 
-def wallet(free: int, balance: int, price: int, topup: bool = True, support: str = "") -> str:
+def wallet_joined(free: int, balance: int, price: int) -> str:
+    return (f"این شماره قبلاً ثبت شده بود و این حساب هم به همان کیف پول وصل شد.\n"
+            f"موجودی: {fa(balance)} تومان ({fa(tries(balance, price))} امتحان)\n"
+            f"امتحان رایگان باقی‌مانده: {fa(free)}\n\n") + FIRST_PHOTO
+
+
+def account_joined(account: int) -> str:
+    return (f"یک حساب {PLATFORMS[platform_of(account)]} با شماره‌ی شما وارد شد و از همین کیف پول استفاده می‌کند. "
+            f"اگر کار خودتان نبود، به پشتیبانی پیام بدهید.")
+
+
+BTN_TOPUP_BALE = "شارژ در ربات بله"
+BTN_PLAN_BALE = "خرید اشتراک در ربات بله"
+
+
+def wallet(free: int, balance: int, price: int, topup: bool = True, support: str = "",
+           elsewhere: bool = False) -> str:
     text = (f"کیف پول شما\n"
             f"موجودی: {fa(balance)} تومان ({fa(tries(balance, price))} امتحان)\n"
             f"امتحان رایگان باقی‌مانده: {fa(free)}\n"
@@ -116,6 +135,9 @@ def wallet(free: int, balance: int, price: int, topup: bool = True, support: str
             f"اگر تصویر ساخته نشود، هزینه‌ای از شما کم نمی‌شود.")
     if topup:
         return text + f"\n\nبرای شارژ، یکی از مبلغ‌های زیر را انتخاب کنید."
+    if elsewhere:
+        return text + ("\n\nشارژ کیف پول فعلاً فقط در ربات بله انجام می‌شود. آنجا با همین شماره وارد شوید؛ "
+                       "موجودی بلافاصله اینجا هم قابل استفاده است.")
     return text + "\n\n" + buy_off(support)
 
 
@@ -225,7 +247,7 @@ A_BLOCK = "⛔ مسدود کردن"
 A_UNBLOCK = "✅ رفع مسدودی"
 A_PAY = "ثبت تسویه"
 A_CONFIRM = "بله، واریز کرده‌ام"
-A_ASK_USER = "شناسه‌ی بله یا شماره‌ی موبایل کاربر را بفرستید."
+A_ASK_USER = "شماره‌ی موبایل کاربر یا شناسه‌ی او در همین پیام‌رسان را بفرستید."
 A_ASK_SHOP = "یک پیام از کانال فروشگاه یا از خود فروشنده را به اینجا فوروارد کنید (یا کارت مخاطب فروشنده را بفرستید). کد و لینک خودکار ساخته می‌شود."
 A_NO_SENDER = "فرستنده‌ی این پیام مشخص نیست. پیام دیگری از خود فروشنده فوروارد کنید، یا دستی بفرستید: کد، شناسه و نام. مثال:\nmezon1 123456789 مزون بهار"
 A_NOT_FOUND = "کاربری پیدا نشد."
@@ -247,15 +269,19 @@ def gift_money(toman: int) -> str:
     return f"💰 افزودن {fa(toman)} تومان"
 
 
-def user_card(user, done: int) -> str:
+def account_name(account: int) -> str:
+    return f"{PLATFORMS[platform_of(account)]} {raw_id(account)}" if account else "هنوز مشخص نیست"
+
+
+def user_card(user, done: int, accounts: list[int]) -> str:
     status = "مسدود" if user["blocked"] else "فعال"
-    return (f"کاربر {user['id']}\nشماره: {user['phone'] or 'ثبت نشده'}\nوضعیت: {status}\n"
+    return (f"حساب‌ها: {'، '.join(map(account_name, accounts))}\nشماره: {user['phone'] or 'ثبت نشده'}\nوضعیت: {status}\n"
             f"موجودی: {fa(user['balance'])} تومان\nامتحان رایگان: {fa(user['free'])}\n"
             f"امتحان‌های انجام‌شده: {fa(done)}")
 
 
 def shop_line(shop, report: dict) -> str:
-    return (f"«{shop['name']}» ({shop['code']})\nفروشنده: {shop['owner_id']}\n"
+    return (f"«{shop['name']}» ({shop['code']})\nفروشنده: {account_name(shop['owner_id'])}\n"
             f"مشتری: {fa(report['users'])}، سهمیه: {fa(shop['quota'])}\n"
             f"طلب: {fa(report['due'])} تومان، تسویه‌شده: {fa(report['paid'])} تومان")
 
@@ -265,7 +291,7 @@ def confirm_payout(code: str, due: int) -> str:
 
 
 STAT_NAMES = {
-    "users": "کاربران", "with_phone": "با شماره", "buyers": "خریداران", "done": "کل امتحان‌ها",
+    "users": "کاربران", "bale_accounts": "حساب بله", "telegram_accounts": "حساب تلگرام", "with_phone": "با شماره", "buyers": "خریداران", "done": "کل امتحان‌ها",
     "done_today": "امتحان امروز", "rejected_today": "رد شده‌ی امروز", "failed_today": "ناموفق امروز",
     "topups_toman": "کل شارژها (تومان)", "plans_toman": "کل اشتراک‌ها (تومان)",
     "commission_due_toman": "پورسانت بدهکار (تومان)", "wallets_toman": "موجودی کیف پول‌ها (تومان)",

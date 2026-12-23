@@ -10,11 +10,13 @@ import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
 from . import images, texts
-from .admin import AdminPanel
+from .accounts import BALE, TELEGRAM, account_id, platform_of, raw_id
+from .admin import AdminPanel, forward_source
 from .ai import Cost, Provider, ProviderError
 from .bale import Bale, BaleError
 from .config import Config
 from .db import DB
+from .hub import Hub
 from .shops import ShopCommands
 
 log = logging.getLogger("bepoosh")
@@ -35,37 +37,69 @@ def iran_mobile(raw: str) -> str | None:
 
 
 class Bot(ShopCommands, AdminPanel):
-    def __init__(self, config: Config, bale: Bale, db: DB, ai: Provider, username: str = "bepoosh_bot"):
-        self.username = username
+    """The bot on one messenger. `user_id` in every handler is an account id (see accounts.py)."""
+
+    def __init__(self, config: Config, bale: Bale, db: DB, ai: Provider, username: str = "bepoosh_bot",
+                 platform: str = BALE, hub: Hub | None = None):
+        self.platform, self.hub = platform, hub or Hub()
+        self.hub.clients[platform] = bale
+        if username:
+            self.hub.names[platform] = username
+        if config.admin_id:
+            self.hub.admins.append(config.admin_id)
+        if config.wallet_token:
+            self.hub.payers.append(platform)
         self._pending: dict[int, str] = {}  # panel questions waiting for the admin's answer
         self.cfg, self.bale, self.db, self.ai = config, bale, db, ai
         self.pool = ThreadPoolExecutor(max_workers=config.workers)
-        self._alerted: dict[str, float] = {}
-        self._alert_lock = threading.Lock()
         self._unbalanced: set[int] = set()  # wallets already reported
 
     # ---- main loop -------------------------------------------------------------------
+    def account(self, raw: int) -> int:
+        return account_id(self.platform, raw)
+
     def run(self) -> None:
-        for user_id in self.db.recover():
+        run_all([self])
+
+    def connect(self) -> None:
+        """Learn the bot's own name. Keeps trying, so a messenger that is down at start is picked up later."""
+        delay = 1
+        while self.platform not in self.hub.names:
+            try:
+                self.hub.names[self.platform] = self.bale.call("getMe")["username"]
+                log.info("connected to %s as @%s", self.platform, self.hub.names[self.platform])
+            except Exception as error:
+                delay = self.wait_out(error, delay)
+
+    def wait_out(self, error: Exception, delay: int) -> int:
+        """Pause after a failed request and return the next, longer pause. Tells the admin after about a minute."""
+        log.warning("%s is not answering: %s", self.platform, error)
+        if delay >= 60:
+            self.alert(f"down:{self.platform}", f"{self.platform} has not answered for a minute: {error}")
+        time.sleep(delay)
+        return min(delay * 2, 60)
+
+    def poll(self, interrupted: list[int] = (), housekeeper: bool = True) -> None:
+        """Receive updates for ever. `interrupted`: accounts whose job was cut off by the last stop."""
+        self.connect()
+        for user_id in interrupted:
             self._safe_send(user_id, texts.RESTARTED)
-        offset, last_cleanup, delay = self.db.offset(), 0.0, 1
+        offset, last_cleanup, delay = self.db.offset(self.platform), 0.0, 1
         while True:
             try:
                 updates = self.bale.updates(offset)
                 delay = 1
-            except BaleError as error:
-                log.warning("getUpdates failed: %s", error)
-                time.sleep(delay)
-                delay = min(delay * 2, 60)
+            except Exception as error:
+                delay = self.wait_out(error, delay)
                 continue
             for update in updates:
                 self.process(update)
                 offset = update["update_id"] + 1
                 try:  # after every update: a crash must not replay a photo that was already charged
-                    self.db.set_offset(offset)
+                    self.db.set_offset(offset, self.platform)
                 except Exception:
                     log.exception("offset %s not saved", offset)
-            if time.time() - last_cleanup > 3600:
+            if housekeeper and time.time() - last_cleanup > 3600:
                 last_cleanup = time.time()
                 try:
                     self.housekeeping()
@@ -87,9 +121,9 @@ class Bot(ShopCommands, AdminPanel):
                 log.exception("update %s failed", update.get("update_id"))
         user_id = (msg.get("from") or query.get("from") or {}).get("id")
         if payment:
-            self.payment_alert(user_id, payment, "failed 4 times, check the balance before adding it by hand")
+            self.payment_alert(self.account(user_id), payment, "failed 4 times, check the balance before adding it by hand")
         elif user_id and (query or (msg.get("chat") or {}).get("type", "private") == "private"):
-            self._safe_send(user_id, texts.ERROR)
+            self._safe_send(self.account(user_id), texts.ERROR)
 
     def housekeeping(self) -> None:
         self.db.forget_old_photos()
@@ -111,7 +145,7 @@ class Bot(ShopCommands, AdminPanel):
     def on_message(self, msg: dict) -> None:
         if (msg.get("chat") or {}).get("type", "private") != "private" or "from" not in msg:
             return
-        user_id = msg["from"]["id"]
+        user_id = self.account(msg["from"]["id"])
         user = self.db.user(user_id)
         if "successful_payment" in msg:
             return self.on_paid(user_id, msg["successful_payment"])
@@ -119,7 +153,7 @@ class Bot(ShopCommands, AdminPanel):
         command = text.split()[0].split("@")[0].lower() if text.startswith("/") else ""
         command = texts.MENU_COMMANDS.get(text, command)
         if command == "/id":
-            return self.bale.send(user_id, str(user_id))
+            return self.bale.send(user_id, str(raw_id(user_id)))
         if command == "/stats" and user_id == self.cfg.admin_id:
             return self.bale.send(user_id, "\n".join(f"{k}: {v}" for k, v in self.db.stats().items()))
         if user["blocked"]:
@@ -142,7 +176,7 @@ class Bot(ShopCommands, AdminPanel):
             return
         if not user["phone"]:
             if msg.get("contact"):
-                return self.on_contact(user_id, msg["contact"])
+                return self.on_contact(user_id, msg["contact"], forward_source(msg)[2])
             return self.ask_phone(user_id)
         self.run_command(user_id, command, args, msg)
 
@@ -179,7 +213,11 @@ class Bot(ShopCommands, AdminPanel):
         return rows + [extra] if extra else rows
 
     def keyboard(self, user_id: int) -> dict:
-        return {"keyboard": [[{"text": label} for label in row] for row in self.menu_rows(user_id)]}
+        return self.bottom_keyboard([[{"text": label} for label in row] for row in self.menu_rows(user_id)])
+
+    def bottom_keyboard(self, rows: list) -> dict:
+        # Without this Telegram stretches the buttons over half the screen; Bale does not document it.
+        return {"keyboard": rows, **({"resize_keyboard": True} if self.platform == TELEGRAM else {})}
 
     def send_menu(self, user_id: int) -> None:
         """One message carries one markup: the first sets the bottom keyboard, the second has inline buttons."""
@@ -188,24 +226,36 @@ class Bot(ShopCommands, AdminPanel):
             [{"text": label, "callback_data": "cmd:" + texts.MENU_COMMANDS[label]} for label in row]
             for row in self.menu_rows(user_id)])
 
-    def ask_phone(self, user_id: int) -> None:
-        keyboard = {"keyboard": [[{"text": texts.BTN_PHONE, "request_contact": True}]]}
-        self.bale.send(user_id, texts.ASK_PHONE, markup=keyboard)
+    def ask_phone(self, user_id: int, text: str = texts.ASK_PHONE) -> None:
+        self.bale.send(user_id, text, markup=self.bottom_keyboard(
+            [[{"text": texts.BTN_PHONE, "request_contact": True}]]))
 
-    def on_contact(self, user_id: int, contact: dict) -> None:
-        phone = iran_mobile(str(contact.get("phone_number", "")))
-        # A contact that names a different Bale user is somebody else's number.
-        owner = contact.get("user_id")
-        if not phone or (owner is not None and owner != user_id):
-            return self.ask_phone_again(user_id)
+    def on_contact(self, user_id: int, contact: dict, forwarded: bool = False) -> None:
+        """The number opens a wallet, so it must be proven: the messenger itself names the sender as its owner.
+
+        A typed contact card has another owner or none, and a forwarded one may be a number the sender gave up.
+        """
+        phone, owner = iran_mobile(str(contact.get("phone_number", ""))), contact.get("user_id")
+        if owner is None:
+            self.alert(f"contact:{self.platform}", f"{self.platform} sent a contact without user_id, so it was "
+                                                   "refused. If this happens to people who press the button, "
+                                                   "nobody can register")
+        if not phone or forwarded or owner != raw_id(user_id):
+            return self.ask_phone(user_id, texts.PHONE_BAD)
+        own_wallet = self.db.user(user_id)["id"]
         granted = self.db.verify_phone(user_id, phone)
-        self.bale.send(user_id, texts.phone_ok(granted), markup=self.keyboard(user_id))
-        if not granted:
-            self.show_wallet(user_id)
-
-    def ask_phone_again(self, user_id: int) -> None:
-        keyboard = {"keyboard": [[{"text": texts.BTN_PHONE, "request_contact": True}]]}
-        self.bale.send(user_id, texts.PHONE_BAD, markup=keyboard)
+        user = self.db.user(user_id)
+        if user["blocked"]:
+            return self.bale.send(user_id, texts.BLOCKED)
+        if user["id"] == own_wallet:
+            self.bale.send(user_id, texts.phone_ok(granted), markup=self.keyboard(user_id))
+            return None if granted else self.show_wallet(user_id)
+        self.bale.send(user_id, texts.wallet_joined(user["free"], user["balance"], self.cfg.price_toman),
+                       markup=self.keyboard(user_id))
+        for other in self.db.accounts(user_id):
+            if other != user_id:
+                self.tell(other, texts.account_joined(user_id))
+        self.maybe_offer_buy(user_id)
 
     @staticmethod
     def _photo_id(msg: dict) -> str | None:
@@ -314,7 +364,7 @@ class Bot(ShopCommands, AdminPanel):
 
     # ---- callbacks -------------------------------------------------------------------
     def on_callback(self, query: dict) -> None:
-        user_id, data = query["from"]["id"], query.get("data", "")
+        user_id, data = self.account(query["from"]["id"]), query.get("data", "")
         try:
             self.bale.call("answerCallbackQuery", callback_query_id=query["id"], retries=0)
         except BaleError:
@@ -348,12 +398,18 @@ class Bot(ShopCommands, AdminPanel):
     # ---- payments --------------------------------------------------------------------
     def show_wallet(self, user_id: int, intro: str | None = None) -> None:
         user, price, on = self.db.user(user_id), self.cfg.price_toman, bool(self.cfg.wallet_token)
-        text = texts.wallet(user["free"], user["balance"], price, on, self.cfg.support_contact)
+        elsewhere = None if on else self.pay_elsewhere(texts.BTN_TOPUP_BALE)
+        text = texts.wallet(user["free"], user["balance"], price, on, self.cfg.support_contact, bool(elsewhere))
         if intro:
             text = intro + "\n\n" + text
         rows = [[{"text": texts.topup_label(t, price), "callback_data": f"topup:{i}"}]
-                for i, t in enumerate(self.cfg.topups)] if on else None
+                for i, t in enumerate(self.cfg.topups)] if on else elsewhere
         self.bale.send(user_id, text, rows)
+
+    def pay_elsewhere(self, label: str) -> list | None:
+        """A button to the bot that takes payments, when this one does not."""
+        link = self.hub.pay_link(self.platform)
+        return [[{"text": label, "url": link}]] if link else None
 
     def send_invoice(self, user_id: int, index: int) -> None:
         if not self.cfg.wallet_token or not 0 <= index < len(self.cfg.topups):
@@ -366,9 +422,9 @@ class Bot(ShopCommands, AdminPanel):
                        prices=[{"label": texts.TOPUP_TITLE, "amount": rial}])
 
     def on_pre_checkout(self, query: dict) -> None:
-        ok = self.db.order_matches(query.get("invoice_payload", ""), query["from"]["id"],
-                                   query.get("total_amount", -1))
-        blocked = self.db.user(query["from"]["id"])["blocked"]
+        user_id = self.account(query["from"]["id"])
+        ok = self.db.order_matches(query.get("invoice_payload", ""), user_id, query.get("total_amount", -1))
+        blocked = self.db.user(user_id)["blocked"]
         ok = ok and not blocked
         self.bale.call("answerPreCheckoutQuery", pre_checkout_query_id=query["id"], ok=ok,
                        error_message=None if ok else texts.BLOCKED if blocked else texts.CHECKOUT_REFUSED,
@@ -398,16 +454,33 @@ class Bot(ShopCommands, AdminPanel):
 
     # ---- helpers ---------------------------------------------------------------------
     def _safe_send(self, user_id: int, text: str, buttons: list | None = None) -> None:
-        try:
-            self.bale.send(user_id, text, buttons)
-        except BaleError as error:
-            log.warning("send to %s failed: %s", user_id, error)
+        self.hub.send(user_id, text, buttons)
+
+    def tell(self, account: int, text: str) -> None:
+        """Message any account. The other messenger is used from the pool: if it hangs, this one goes on."""
+        if platform_of(account) == self.platform:
+            self._safe_send(account, text)
+        else:
+            self.pool.submit(self.hub.send, account, text)
 
     def alert(self, key: str, text: str) -> None:
-        """Tell the admin, at most once per hour per kind, so an outage cannot flood the chat."""
+        """Tell the admin on every messenger, at most once per hour per kind."""
         log.error("ALERT %s", text)
-        with self._alert_lock:
-            if not self.cfg.admin_id or time.time() - self._alerted.get(key, 0) < 3600:
-                return
-            self._alerted[key] = time.time()
-        self._safe_send(self.cfg.admin_id, "⚠️ " + text[:500])
+        if self.hub.admins and not self.hub.muted(key):
+            for admin in self.hub.admins:
+                self.tell(admin, "⚠️ " + text[:500])
+
+
+def run_all(bots: list[Bot]) -> None:
+    """Run every messenger in this process, each in its own thread, so one being down does not stop the other.
+
+    One process on purpose: recovery below would refund the live jobs of a second one, and AvalAI's request
+    limit is counted in memory.
+    """
+    interrupted = bots[0].db.recover()
+    for bot in reversed(bots):
+        args = ([a for a in interrupted if platform_of(a) == bot.platform], bot is bots[0])
+        if bot is bots[0]:
+            bot.poll(*args)
+        else:
+            threading.Thread(target=bot.poll, args=args, name=bot.platform, daemon=True).start()

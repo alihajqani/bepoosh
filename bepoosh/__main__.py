@@ -9,8 +9,10 @@ from pathlib import Path
 from . import config, images
 from .ai import Provider, ProviderError
 from .bale import Bale
-from .bot import Bot
+from .accounts import TELEGRAM
+from .bot import Bot, run_all
 from .db import DB
+from .hub import Hub
 
 
 def provider(cfg: config.Config) -> Provider:
@@ -44,17 +46,21 @@ def main() -> int:
     if len(sys.argv) == 5 and sys.argv[1] == "try":
         return try_files(*sys.argv[2:])
     cfg = config.load()
-    missing = [n for n, v in (("BALE_TOKEN", cfg.bale_token), ("AVALAI_API_KEY", cfg.avalai_key)) if not v]
+    missing = [n for n, v in (("BALE_TOKEN or TELEGRAM_TOKEN", cfg.bale_token or cfg.telegram_token),
+                              ("AVALAI_API_KEY", cfg.avalai_key)) if not v]
     if missing:
         print("Missing in .env:", ", ".join(missing))
         return 2
     if not cfg.wallet_token:
         logging.warning("BALE_WALLET_TOKEN is empty: buying is switched off")
-    bale = Bale(cfg.bale_token, cfg.bale_base)
-    me = bale.call("getMe")
-    logging.info("connected as @%s", me.get("username"))
     db = DB(cfg.db_path, cfg.free_trials, cfg.commission_percent, cfg.commission_days, cfg.shop_user_limit)
-    Bot(cfg, bale, db, provider(cfg), me.get("username", "")).run()
+    ai, hub, bots = provider(cfg), Hub(), []
+    if cfg.bale_token:
+        bots.append(Bot(cfg, Bale(cfg.bale_token, cfg.bale_base), db, ai, "", hub=hub))
+    if cfg.telegram_token:
+        client = Bale(cfg.telegram_token, cfg.telegram_base, cfg.telegram_proxy)
+        bots.append(Bot(config.for_telegram(cfg), client, db, ai, "", TELEGRAM, hub))
+    run_all(bots)
     return 0
 
 

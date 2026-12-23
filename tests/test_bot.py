@@ -223,8 +223,8 @@ def test_phone_grants_free_tries_once_per_number_and_hides_the_keyboard(env):
     assert "کیف پول" in str(bale.markups[-1][1]) and "۲ امتحان رایگان" in bale.texts(1)[-1]
     accept(bot, 2)  # a second account with the same number
     share_phone(bot, 2, "+989123456789")
-    assert db.user(2)["free"] == 0 and "قبلاً استفاده شده" in bale.texts(2)[-2]
-    assert "topup:0" in str(bale.sent[-1][2])  # sent straight to the wallet
+    assert db.user(2)["id"] == 1 and db.user(1)["free"] == 2  # the same wallet, and no second set of free tries
+    assert "وصل شد" in bale.texts(2)[-1]
 
 
 def test_foreign_and_someone_elses_numbers_are_refused(env):

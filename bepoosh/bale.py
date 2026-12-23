@@ -1,4 +1,4 @@
-"""Minimal Bale bot API client (https://docs.bale.ai/)."""
+"""Minimal bot API client for Bale (https://docs.bale.ai/) and Telegram, whose API has the same shape."""
 from __future__ import annotations
 
 import json
@@ -6,6 +6,8 @@ import time
 from typing import Any
 
 import requests
+
+from .accounts import raw_id
 
 MAX_DOWNLOAD = 10 * 1024 * 1024
 
@@ -18,13 +20,18 @@ class BaleError(Exception):
 
 
 class Bale:
-    def __init__(self, token: str, base: str = "https://tapi.bale.ai"):
+    """Methods take account ids (see accounts.py); the messenger gets its own plain chat id."""
+
+    def __init__(self, token: str, base: str = "https://tapi.bale.ai", proxy: str = ""):
+        self._proxies = {"http": proxy, "https": proxy} if proxy else None
         self._methods = f"{base}/bot{token}"
         self._files = f"{base}/file/bot{token}"
 
     def call(self, method: str, files: dict | None = None, timeout: float = 30,
              retries: int = 1, **params: Any) -> Any:
         params = {k: v for k, v in params.items() if v is not None}
+        if "chat_id" in params:
+            params["chat_id"] = raw_id(params["chat_id"])
         for attempt in range(retries + 1):
             try:
                 return self._once(method, files, timeout, params)
@@ -40,9 +47,9 @@ class Bale:
             if files:
                 fields = {k: json.dumps(v) if isinstance(v, (dict, list)) else v
                           for k, v in params.items()}
-                response = requests.post(url, data=fields, files=files, timeout=timeout)
+                response = requests.post(url, data=fields, files=files, timeout=timeout, proxies=self._proxies)
             else:
-                response = requests.post(url, json=params, timeout=timeout)
+                response = requests.post(url, json=params, timeout=timeout, proxies=self._proxies)
         except requests.RequestException as error:
             # "from None": the original message contains the URL, and the URL contains the token.
             raise BaleError(method, 0, type(error).__name__) from None
@@ -70,13 +77,13 @@ class Bale:
 
     def send_photo(self, chat_id: int, photo: bytes, caption: str | None, buttons: list | None = None) -> Any:
         return self.call("sendPhoto", files={"photo": ("result.jpg", photo, "image/jpeg")},
-                         timeout=90, retries=2, chat_id=str(chat_id), caption=caption,
+                         timeout=90, retries=2, chat_id=chat_id, caption=caption,
                          reply_markup={"inline_keyboard": buttons} if buttons else None)
 
     def download(self, file_id: str) -> bytes:
         path = self.call("getFile", file_id=file_id)["file_path"]
         try:
-            with requests.get(f"{self._files}/{path}", stream=True, timeout=60) as response:
+            with requests.get(f"{self._files}/{path}", stream=True, timeout=60, proxies=self._proxies) as response:
                 if response.status_code != 200:
                     raise BaleError("download", response.status_code, "file not available")
                 data = bytearray()

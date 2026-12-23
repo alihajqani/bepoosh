@@ -121,3 +121,21 @@ def test_rate_limit_spaces_requests_in_a_window(monkeypatch):
         limit.wait()
     assert len(slept) == 1 and 59 <= slept[0] <= 60  # the third call waited for the window to pass
     RateLimit(0).wait()  # 0 = no limit, returns at once
+
+
+def test_telegram_accounts_are_sent_with_the_plain_chat_id(server):
+    from bepoosh.accounts import TELEGRAM, account_id
+    client, chat = Bale("TOK", server), account_id(TELEGRAM, 70)
+    SCRIPT.extend([(200, {"ok": True, "result": {}})] * 3)
+    client.send(chat, "hi")
+    client.call("sendChatAction", chat_id=chat, action="typing")
+    client.send_photo(chat, b"JPEG", None)
+    assert [json.loads(SEEN[i][2])["chat_id"] for i in (0, 1)] == [70, 70]
+    assert b'name="chat_id"\r\n\r\n70\r\n' in SEEN[2][2]
+
+
+def test_proxy_is_used_for_calls_and_downloads(server):
+    client = Bale("TOK", "http://telegram.invalid", proxy=server)  # only the proxy can answer for this host
+    SCRIPT.append((200, {"ok": True, "result": {"id": 1}}))
+    assert client.call("getMe") == {"id": 1}
+    assert SEEN[0][0] == "http://telegram.invalid/botTOK/getMe"

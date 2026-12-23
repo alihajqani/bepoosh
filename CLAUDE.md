@@ -1,20 +1,30 @@
-# Bepoosh: paid virtual try-on bot for Bale
+# Bepoosh: paid virtual try-on bot for Bale and Telegram
 
-One Python process: long polling in the main thread, AI jobs in a thread pool, SQLite for state. Real people
+One Python process: a polling thread per messenger, AI jobs in thread pools, one SQLite database. Real people
 pay real money here, on phones, in Persian. Setup, flow, prices and what is still unverified: [README.md](README.md).
 
 ## Commands
 
 - `python3 -m pytest -q`: whole suite, a few seconds, no network and no keys. Run it before saying a change is done.
 - `python3 -m bepoosh try person.jpg garment.jpg out.png`: calls the paid AI. Costs about 10,000 toman; ask first.
-- `python3 -m bepoosh`: starts the live bot with the token in `.env`. Ask first.
+- `python3 -m bepoosh`: starts the live bots with the tokens in `.env`. Ask first, and never run two copies.
 
 ## Where things go
 
 - `bot.py` updates and the try-on job, `shops.py` and `admin.py` are mixed into `Bot`.
 - `db.py` is the only place that touches SQL; `texts.py` is the only place with Persian text for users.
 - `ai.py` and `bale.py` are the only places that touch the network. Keep dependencies to `requests` and `Pillow`.
+- `hub.py` is what the bots share: sending to the other messenger, links, alerts.
 - A new column goes in `ADDED_COLUMNS` (existing databases are upgraded on start), not in `SCHEMA`.
+
+## Accounts and wallets
+
+- An account id is one integer: a Bale id as it is, a Telegram id negative (`accounts.py`). Raw ids are converted only
+  on arrival (`Bot.account`) and on sending (`bale.py`).
+- Wallet = phone number (table `users`); account = one person on one messenger (table `accounts`). `DB` methods take an
+  account id and find the wallet with `_wallet()`; never write `WHERE user_id=?` with an account id.
+- Sharing a phone opens the money behind it. Never loosen the proof in `Bot.on_contact`.
+- A new table that points at a wallet must be added to `DB._merge()`.
 
 ## Money rules
 
