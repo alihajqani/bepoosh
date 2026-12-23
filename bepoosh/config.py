@@ -64,10 +64,22 @@ def read_env_file(path: Path) -> dict[str, str]:
     return values
 
 
+def check_ranges(config: Config) -> None:
+    """Stop at start on a value that would give try-ons away, pay shops more than they bring, or crash later."""
+    at_least = {"PRICE_TOMAN": 1, "WORKERS": 1, "COMMISSION_PERCENT": 0, "COMMISSION_DAYS": 0, "PAYOUT_MIN": 0,
+                "SHOP_USER_LIMIT": 0, "AVALAI_RPM": 0, "FREE_TRIALS": 0, "DAILY_FREE_LIMIT": 0,
+                "DAILY_USER_ATTEMPTS": 0}
+    for name, low in at_least.items():
+        if getattr(config, name.lower()) < low:
+            raise ValueError(f"{name}: must be {low} or more")
+    if config.commission_percent > 100:
+        raise ValueError("COMMISSION_PERCENT: must be 100 or less")
+
+
 def load(env_file: str = ".env") -> Config:
     env = {**read_env_file(Path(env_file)), **os.environ}
     get = lambda key, default: env.get(key) or default  # noqa: E731  (empty means default)
-    return Config(
+    config = Config(
         bale_token=get("BALE_TOKEN", ""),
         wallet_token=get("BALE_WALLET_TOKEN", ""),
         avalai_key=get("AVALAI_API_KEY", ""),
@@ -91,3 +103,5 @@ def load(env_file: str = ".env") -> Config:
         bale_base=get("BALE_API_BASE", Config.bale_base).rstrip("/"),
         avalai_base=get("AVALAI_API_BASE", Config.avalai_base).rstrip("/"),
     )
+    check_ranges(config)
+    return config

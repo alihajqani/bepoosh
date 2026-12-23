@@ -13,6 +13,13 @@ from pathlib import Path
 PERSON_TTL = 24 * 3600
 DAY = 24 * 3600
 PLAN_SECONDS = 30 * DAY
+TEHRAN = 3.5 * 3600  # UTC+3:30 all year: Iran dropped daylight saving time in 2022
+
+
+def day_start() -> float:
+    """Last midnight in Tehran. The bot tells people "today" and "tomorrow", so limits follow their day."""
+    now = time.time()
+    return now - (now + TEHRAN) % DAY
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
@@ -122,6 +129,12 @@ class DB:
             c.execute("UPDATE users SET person_file=?, person_at=? WHERE id=?",
                       (file_id, time.time() if file_id else None, user_id))
 
+    def forget_person(self, user_id: int, file_id: str) -> None:
+        """Drop this photo only: the user may have sent a newer one while its job was running."""
+        with self._tx() as c:
+            c.execute("UPDATE users SET person_file=NULL, person_at=NULL WHERE id=? AND person_file=?",
+                      (user_id, file_id))
+
     def forget_old_photos(self) -> None:
         with self._tx() as c:
             c.execute("UPDATE users SET person_file=NULL, person_at=NULL WHERE person_at < ?",
@@ -134,7 +147,7 @@ class DB:
 
         Returns (job id, "") or (None, reason).
         """
-        since = time.time() - DAY
+        since = day_start()
         with self._tx() as c:
             user = c.execute("SELECT free, balance FROM users WHERE id=?", (user_id,)).fetchone()
             count = lambda where, *a: c.execute(  # noqa: E731
@@ -200,6 +213,9 @@ class DB:
 
     def job(self, job_id: int) -> sqlite3.Row | None:
         return self._one("SELECT * FROM jobs WHERE id=?", job_id)
+
+    def running(self) -> int:
+        return self._one("SELECT COUNT(*) FROM jobs WHERE status='running'")[0]
 
     def recover(self) -> list[int]:
         """After a crash: refund jobs that never finished. Returns the affected users."""
@@ -337,6 +353,17 @@ class DB:
             c.execute("UPDATE users SET blocked=? WHERE id=?", (int(blocked), user_id))
 
     # bookkeeping
+    def unbalanced(self) -> list[int]:
+        """Users whose balance is not exactly top-ups + grants - charges of running and delivered jobs."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id FROM (SELECT id, balance AS left_over FROM users "
+                "UNION ALL SELECT p.user_id, -p.toman FROM payments p JOIN orders o USING(payload) WHERE o.shop IS NULL "
+                "UNION ALL SELECT user_id, -toman FROM grants "
+                "UNION ALL SELECT user_id, charged FROM jobs WHERE status IN ('running','done')) "
+                "GROUP BY id HAVING SUM(left_over)<>0").fetchall()
+        return [row["id"] for row in rows]
+
     def offset(self) -> int | None:
         row = self._one("SELECT value FROM meta WHERE key='offset'")
         return int(row["value"]) if row else None
@@ -347,7 +374,7 @@ class DB:
 
     def stats(self) -> dict[str, int]:
         one = lambda sql, *a: self._one(sql, *a)[0] or 0  # noqa: E731
-        since = time.time() - DAY
+        since = day_start()
         return {
             "users": one("SELECT COUNT(*) FROM users"),
             "with_phone": one("SELECT COUNT(*) FROM users WHERE phone IS NOT NULL"),

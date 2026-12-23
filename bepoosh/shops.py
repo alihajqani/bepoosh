@@ -13,14 +13,17 @@ CODE = re.compile(r"^[a-z0-9_]{3,20}$")
 class ShopCommands:
     """Mixed into Bot; uses self.cfg, self.db, self.bale and self.username."""
 
-    def arrive(self, user_id: int, code: str) -> None:
+    def arrive(self, user_id: int, code: str, typed: bool = False) -> None:
+        """A shop link or a typed /code. Only a typed code gets an answer when it does nothing."""
         code = code.lower()
         if code.startswith("claim-"):
             shop = self.db.claim_shop(code[6:], user_id)
             self.bale.send(user_id, texts.claimed(shop["name"]) if shop else texts.CLAIM_USED)
-        elif CODE.match(code) and self.db.refer(user_id, code):
+        elif CODE.match(code) and (self.db.refer(user_id, code) or typed and self.db.user(user_id)["ref"] == code):
             shop = self.db.shop(code)
             self.bale.send(user_id, texts.arrived(shop["name"], self.db.sponsored(user_id)))
+        elif typed:
+            self.bale.send(user_id, texts.CODE_NOT_NEW if self.db.shop(code) else texts.CODE_UNKNOWN)
 
     def admin_command(self, user_id: int, command: str, args: list[str]) -> bool:
         """/newshop CODE OWNER_ID NAME, /shops, /payout CODE TOMAN. Returns True if it was one of these."""

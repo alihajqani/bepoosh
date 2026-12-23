@@ -31,7 +31,7 @@ Users work with buttons (bottom keyboard and inline). The admin also gets a pane
 ```bash
 cp .env.example .env     # fill BALE_TOKEN, AVALAI_API_KEY (+ BALE_WALLET_TOKEN, ADMIN_ID)
 python3 -m pip install -r requirements.txt
-python3 -m pytest -q                       # 48 tests, no network, no keys
+python3 -m pytest -q                       # no network, no keys
 python3 -m bepoosh try me.jpg shirt.jpg out.png   # quality check of the AI alone, no Bale needed
 python3 -m bepoosh                          # start the bot (long polling)
 ```
@@ -47,7 +47,14 @@ python3 -m bepoosh                          # start the bot (long polling)
 Measured on 2026-12-15 with the default model: AvalAI's `estimated_cost` was 0.03468 USD = 10,084 toman for a try-on (rate 290,750 toman/USD) and 0.00061 USD = 177 toman for the safety check.
 Plus the vision check (a fraction of a cent). Image models need AvalAI **Tier 1**, which the docs say is reached by verifying a phone number.
 AvalAI answered with `x-ratelimit-limit-requests: 5` and 100,000 tokens per minute for this account, so `AVALAI_RPM=5` makes the bot queue requests itself (about 2 try-ons per minute). Ask AvalAI or move up a tier before real traffic.
-Guards against runaway cost: 1 running job per user, `DAILY_USER_ATTEMPTS` per user per day, `DAILY_FREE_LIMIT` free tries per day for everyone.
+Guards against runaway cost: 1 running job per user, `DAILY_USER_ATTEMPTS` per user per day, `DAILY_FREE_LIMIT` free tries per day for everyone. A day starts at midnight in Tehran.
+An image request that times out is not sent again: AvalAI may already have made and billed it.
+
+## Alerts to the admin
+
+- A payment that could not be recorded, has no charge id or matches no order: one alert per payment, with its charge id. The user is told to contact support. Fix it by hand from the user's page in the panel.
+- `wallet does not match`: every hour each balance is compared with its top-ups, grants and charges. Money added before the `grants` table existed also shows up here, once per start.
+- AvalAI refused the key or credit, a try-on cost more than 60% of its price, or AvalAI sent no cost.
 
 ## NOT verified yet (needs your keys, I could not run these)
 

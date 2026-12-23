@@ -109,7 +109,7 @@ class Provider:
         self.image_model, self.vision_model = image_model, vision_model
         self._http = session or requests.Session()
 
-    def _post(self, body: dict, timeout: float) -> dict:
+    def _post(self, body: dict, timeout: float, resend_after_timeout: bool = True) -> dict:
         last: ProviderError | None = None
         for attempt in range(2):
             self._limit.wait()
@@ -119,6 +119,8 @@ class Provider:
                     headers={"Authorization": f"Bearer {self._key}"})
             except requests.RequestException as error:
                 last = ProviderError("busy", type(error).__name__)
+                if isinstance(error, requests.ReadTimeout) and not resend_after_timeout:
+                    raise last from None
             else:
                 if response.status_code == 200:
                     try:
@@ -155,7 +157,7 @@ class Provider:
                 {"type": "text", "text": TRY_ON_PROMPT},
                 {"type": "image_url", "image_url": {"url": data_url(person)}},
                 {"type": "image_url", "image_url": {"url": data_url(garment)}}]}],
-        }, timeout=150)
+        }, timeout=150, resend_after_timeout=False)  # it may have been made and billed: do not pay twice
         return TryOn(parse_image(reply), parse_cost(reply))
 
 

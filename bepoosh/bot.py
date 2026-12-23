@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 import threading
 import time
@@ -41,6 +42,7 @@ class Bot(ShopCommands, AdminPanel):
         self.pool = ThreadPoolExecutor(max_workers=config.workers)
         self._alerted: dict[str, float] = {}
         self._alert_lock = threading.Lock()
+        self._unbalanced: set[int] = set()  # wallets already reported
 
     # ---- main loop -------------------------------------------------------------------
     def run(self) -> None:
@@ -57,16 +59,45 @@ class Bot(ShopCommands, AdminPanel):
                 delay = min(delay * 2, 60)
                 continue
             for update in updates:
-                try:
-                    self.handle(update)
-                except Exception:
-                    log.exception("update %s failed", update.get("update_id"))
+                self.process(update)
                 offset = update["update_id"] + 1
-            if updates:
-                self.db.set_offset(offset)
+                try:  # after every update: a crash must not replay a photo that was already charged
+                    self.db.set_offset(offset)
+                except Exception:
+                    log.exception("offset %s not saved", offset)
             if time.time() - last_cleanup > 3600:
-                self.db.forget_old_photos()
                 last_cleanup = time.time()
+                try:
+                    self.housekeeping()
+                except Exception:
+                    log.exception("housekeeping failed")
+
+    def process(self, update: dict) -> None:
+        """Handle one update; never raises, and never fails without telling anyone.
+
+        A payment is retried, because Bale will not send it again and `DB.pay` counts it only once.
+        """
+        msg, query = update.get("message") or {}, update.get("callback_query") or {}
+        payment = msg.get("successful_payment")
+        for attempt in range(4 if payment else 1):
+            time.sleep(attempt)
+            try:
+                return self.handle(update)
+            except Exception:
+                log.exception("update %s failed", update.get("update_id"))
+        user_id = (msg.get("from") or query.get("from") or {}).get("id")
+        if payment:
+            self.payment_alert(user_id, payment, "failed 4 times, check the balance before adding it by hand")
+        elif user_id and (query or (msg.get("chat") or {}).get("type", "private") == "private"):
+            self._safe_send(user_id, texts.ERROR)
+
+    def housekeeping(self) -> None:
+        self.db.forget_old_photos()
+        unbalanced = set(self.db.unbalanced())
+        if unbalanced - self._unbalanced:
+            self.alert(f"ledger:{sorted(unbalanced)}",
+                       f"wallet does not match its payments, grants and charges for users {sorted(unbalanced)}")
+        self._unbalanced = unbalanced
 
     def handle(self, update: dict) -> None:
         if "message" in update:
@@ -102,7 +133,7 @@ class Bot(ShopCommands, AdminPanel):
                 return
         args = text.split()[1:] if text.startswith("/") else []
         if command in ("/start", "/code") and args:
-            self.arrive(user_id, args[0])
+            self.arrive(user_id, args[0], typed=command == "/code")
         if user_id == self.cfg.admin_id and self.admin_command(user_id, command, args):
             return
         if not user["consent_at"]:
@@ -198,8 +229,13 @@ class Bot(ShopCommands, AdminPanel):
             self.bale.call("sendChatAction", chat_id=user_id, action="upload_photo", retries=0)
         except BaleError:
             pass
-        self._safe_send(user_id, texts.WORKING)
+        self._safe_send(user_id, texts.working(self.wait_minutes()))
         self.pool.submit(self.run_job, job_id, user_id, person, file_id)
+
+    def wait_minutes(self) -> int:
+        """Rough wait for the newest job. AvalAI's request limit is the bottleneck: 2 requests per try-on."""
+        jobs = self.db.running()
+        return math.ceil(2 * jobs / self.cfg.avalai_rpm if self.cfg.avalai_rpm else jobs / (2 * self.cfg.workers))
 
     def refuse(self, user_id: int, reason: str) -> None:
         if reason == "no_credit":
@@ -217,7 +253,7 @@ class Bot(ShopCommands, AdminPanel):
                 person_raw = self.bale.download(person_file)
             except BaleError as error:
                 if error.code in (400, 404):
-                    self.db.set_person(user_id, None)
+                    self.db.forget_person(user_id, person_file)
                     notice = texts.FILE_GONE
                 raise
             garment_raw = self.bale.download(garment_file)
@@ -231,7 +267,7 @@ class Bot(ShopCommands, AdminPanel):
             if not verdict.ok:
                 status, reason = "rejected", f"{verdict.person}/{verdict.garment}"
                 if verdict.person != "ok":
-                    self.db.set_person(user_id, None)
+                    self.db.forget_person(user_id, person_file)
                     notice = texts.OWN_PROBLEMS[verdict.person]
                 else:
                     notice = texts.GARMENT_PROBLEMS[verdict.garment]
@@ -250,10 +286,13 @@ class Bot(ShopCommands, AdminPanel):
                     if cost.toman > self.cfg.price_toman * 0.6:
                         self.alert("margin", f"one try-on cost {cost.toman} toman against a price of "
                                              f"{self.cfg.price_toman}: check the dollar rate or the price")
+                    if not result.cost.toman:
+                        self.alert("cost", "AvalAI sent no estimated_cost: the real cost and margin are unknown")
         except ProviderError as error:
             reason = str(error)[:300]
             log.error("job %s provider error: %s", job_id, reason)
             if error.kind == "account":
+                notice = texts.SERVICE_DOWN
                 self.alert("account", "AvalAI refused the key or credit: " + reason)
         except (BaleError, images.BadImage) as error:
             reason = str(error)[:300]
@@ -329,27 +368,33 @@ class Bot(ShopCommands, AdminPanel):
     def on_pre_checkout(self, query: dict) -> None:
         ok = self.db.order_matches(query.get("invoice_payload", ""), query["from"]["id"],
                                    query.get("total_amount", -1))
-        ok = ok and not self.db.user(query["from"]["id"])["blocked"]
+        blocked = self.db.user(query["from"]["id"])["blocked"]
+        ok = ok and not blocked
         self.bale.call("answerPreCheckoutQuery", pre_checkout_query_id=query["id"], ok=ok,
-                       error_message=None if ok else texts.payment_problem(self.cfg.support_contact),
+                       error_message=None if ok else texts.BLOCKED if blocked else texts.CHECKOUT_REFUSED,
                        retries=2)
 
     def on_paid(self, user_id: int, payment: dict) -> None:
         charge = payment.get("telegram_payment_charge_id") or payment.get("provider_payment_charge_id")
         if not charge:
-            return self.alert("payment", f"payment without charge id from {user_id}: {payment}")
+            return self.payment_alert(user_id, payment, "has no charge id")
         toman = self.db.pay(charge, payment.get("invoice_payload", ""), user_id,
                               payment.get("total_amount", 0), payment.get("provider_payment_charge_id", ""))
         if toman is None:
             return  # the same update arrived twice
         if toman == 0:
-            self.alert("payment", f"payment {charge} of user {user_id} matches no order: {payment}")
-            return self.bale.send(user_id, texts.payment_problem(self.cfg.support_contact))
+            return self.payment_alert(user_id, payment, "matches no order")
         order = self.db.order(payment.get("invoice_payload", ""))
         if order["shop"]:
             return self.plan_paid(user_id, order)
         user = self.db.user(user_id)
         self.bale.send(user_id, texts.paid_ok(toman, user["balance"], self.cfg.price_toman))
+
+    def payment_alert(self, user_id: int, payment: dict, problem: str) -> None:
+        """Someone paid and got nothing: tell both sides. Each payment has its own alert key, so none is muted."""
+        charge = payment.get("telegram_payment_charge_id") or payment.get("provider_payment_charge_id")
+        self.alert(f"payment:{user_id}:{charge}", f"payment {charge} of user {user_id} {problem}: {payment}")
+        self._safe_send(user_id, texts.payment_problem(self.cfg.support_contact))
 
     # ---- helpers ---------------------------------------------------------------------
     def _safe_send(self, user_id: int, text: str, buttons: list | None = None) -> None:
