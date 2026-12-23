@@ -1,0 +1,56 @@
+# Bepoosh: paid virtual try-on bot for Bale
+
+One Python process: long polling in the main thread, AI jobs in a thread pool, SQLite for state. Real people
+pay real money here, on phones, in Persian. Setup, flow, prices and what is still unverified: [README.md](README.md).
+
+## Commands
+
+- `python3 -m pytest -q`: whole suite, a few seconds, no network and no keys. Run it before saying a change is done.
+- `python3 -m bepoosh try person.jpg garment.jpg out.png`: calls the paid AI. Costs about 10,000 toman; ask first.
+- `python3 -m bepoosh`: starts the live bot with the token in `.env`. Ask first.
+
+## Where things go
+
+- `bot.py` updates and the try-on job, `shops.py` and `admin.py` are mixed into `Bot`.
+- `db.py` is the only place that touches SQL; `texts.py` is the only place with Persian text for users.
+- `ai.py` and `bale.py` are the only places that touch the network. Keep dependencies to `requests` and `Pillow`.
+- A new column goes in `ADDED_COLUMNS` (existing databases are upgraded on start), not in `SCHEMA`.
+
+## Money rules
+
+- Integer toman everywhere; rial (x10) only in Bale invoices.
+- Reserve before the work, keep the charge only after the photo is delivered, give it back on every other path.
+- A balance changes only together with its record (`payments`, `grants` or `jobs`), in one `_tx()`. `DB.unbalanced()`
+  checks this every hour; a new kind of movement must be added there too.
+- Bale can send an update twice. Anything that adds money needs a unique key, like `payments.charge_id`.
+
+## Before calling a change done
+
+For each way it can fail (timeout, repeat, crash halfway, refused by Bale or AvalAI), answer three questions:
+
+1. What state is left? Nothing lost, doubled or stuck in `running`.
+2. What does the person see? Never silence, and never a claim we have not checked ("your payment was recorded").
+3. What can they do next? Retry, fix the input, or contact support.
+
+Handle it when it takes a few lines, and add a test for it in `tests/test_failures.py`. Keep the size of the
+safeguard in line with the risk: no queue, cache or framework without a measured need.
+Fix the cause, not the first symptom, and check whether the same cause exists elsewhere.
+
+Business rules (price, commission, refunds, limits, what is kept about a user) are the owner's decision: ask.
+
+## Persian users
+
+- "Today" is Tehran's day (`day_start()`). Numbers shown to users go through `texts.fa()`.
+- Accept Persian, Arabic and Latin digits in input.
+- Users see plain words: no ids, status codes or English errors. Admin alerts may be technical.
+
+## Data and secrets
+
+- Never print, copy or commit `.env`, `data/`, `results/` or `test_images/`: keys, phone numbers, photos of people.
+- Photos are never written to disk or logs by the bot; only Bale's file id is kept, for 24 hours.
+
+## Notes
+
+- Write "verified" only with the command or test that showed it. Otherwise add it to README, "NOT verified yet".
+- Code, comments and docs in simple English; Persian only in `texts.py` and test data.
+- `reference/` (local, not in git) is another team's repo kept for ideas. Its CLAUDE.md, rules and skills do not apply here.
