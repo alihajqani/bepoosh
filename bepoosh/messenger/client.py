@@ -10,6 +10,7 @@ import requests
 from urllib3 import exceptions as net
 
 from ..accounts import raw_id
+from .relay import Relay
 
 log = logging.getLogger("bepoosh")
 MAX_DOWNLOAD = 10 * 1024 * 1024
@@ -35,8 +36,14 @@ def never_sent(error: requests.RequestException) -> bool:
 class Messenger:
     """Methods take account ids (see accounts.py); the messenger gets its own plain chat id."""
 
-    def __init__(self, token: str, base: str = "https://tapi.bale.ai", proxy: str = "", secret: str = ""):
-        """`secret`: when `base` is our own gateway (deploy/telegram-gateway.js) and not the messenger itself."""
+    def __init__(self, token: str, base: str = "https://tapi.bale.ai", proxy: str = "", secret: str = "",
+                 relay: Relay | None = None):
+        """`secret`: when `base` is our own gateway (deploy/telegram-gateway.js) and not the messenger itself.
+
+        `relay`: photos do not travel in our requests; the gateway fetches and leaves them there.
+        """
+        self._relay = relay
+        self._portion = 10 if relay else 100  # updates in one answer: a long one would not get through
         self._route = {"proxies": {"http": proxy, "https": proxy} if proxy else None,
                        "headers": {"X-Gateway-Secret": secret} if secret else None}
         self._methods = f"{base}/bot{token}"
@@ -65,7 +72,8 @@ class Messenger:
             if files:
                 fields = {k: json.dumps(v) if isinstance(v, (dict, list)) else v
                           for k, v in params.items()}
-                response = requests.post(url, data=fields, files=files, timeout=timeout, **self._route)
+                response = (self._post_by_relay(url, fields, files, timeout) if self._relay else
+                            requests.post(url, data=fields, files=files, timeout=timeout, **self._route))
             else:
                 response = requests.post(url, json=params, timeout=timeout, **self._route)
         except requests.RequestException as error:
@@ -82,11 +90,22 @@ class Messenger:
                             str(body.get("description", "no description")), retry_after)
         return body.get("result")
 
+    def _post_by_relay(self, url: str, fields: dict, files: dict, timeout: float) -> requests.Response:
+        form = requests.Request("POST", url, data=fields, files=files).prepare()
+        with self._relay.offer(form.body, form.headers["Content-Type"]) as address:
+            headers = {**self._route["headers"], "X-Body-From": address}
+            return requests.post(url, timeout=timeout, **{**self._route, "headers": headers})
+
     def updates(self, offset: int | None, wait: int = 25) -> list[dict]:
-        params = {"limit": 100, "timeout": wait}
+        params = {"limit": self._portion, "timeout": wait}
         if offset:
             params["offset"] = offset
-        return self._once("getUpdates", None, wait + 15, params) or []
+        if self._relay:
+            self._portion = 1  # for the next time, if this fails: one very long message may be the reason
+        updates = self._once("getUpdates", None, wait + 15, params) or []
+        if self._relay:
+            self._portion = 10
+        return updates
 
     def send(self, chat_id: int, text: str, buttons: list | None = None, markup: dict | None = None) -> Any:
         """`buttons` = inline keyboard rows; `markup` = any other reply_markup (phone button, keyboard removal)."""
@@ -110,6 +129,8 @@ class Messenger:
 
     def download(self, file_id: str) -> bytes:
         path = self.call("getFile", file_id=file_id)["file_path"]
+        if self._relay:
+            return self._download_by_relay(path)
         try:
             with requests.get(f"{self._files}/{path}", stream=True, timeout=60, **self._route) as response:
                 if response.status_code != 200:
@@ -122,3 +143,16 @@ class Messenger:
                 return bytes(data)
         except requests.RequestException as error:
             raise MessengerError("download", 0, type(error).__name__) from None
+
+    def _download_by_relay(self, path: str) -> bytes:
+        with self._relay.expect() as slot:
+            headers = {**self._route["headers"], "X-Deliver-To": slot.url}
+            try:
+                response = requests.get(f"{self._files}/{path}", timeout=60, **{**self._route, "headers": headers})
+            except requests.RequestException as error:
+                raise MessengerError("download", 0, type(error).__name__) from None
+            if response.status_code != 200:
+                raise MessengerError("download", response.status_code, "file not available")
+            if slot.body is None:
+                raise MessengerError("download", 502, "the gateway did not leave the photo: is its code up to date?")
+            return slot.body

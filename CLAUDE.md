@@ -18,7 +18,7 @@ pay real money here, on phones, in Persian. Setup, flow, prices and what is stil
 - `ai/`: the picture. `fitting.py` runs one try-on; `provider.py` and `keys.py` (AvalAI keys and their credit) are
   its only files that touch the network.
 - `messenger/`: `client.py` talks to Bale and Telegram; `hub.py` is what the bots share: links, alerts, sending to
-  the other messenger.
+  the other messenger; `relay.py` is the door where the Telegram gateway fetches and leaves photos.
 - `texts.py` is the only place with Persian text for users. Keep dependencies to `requests` and `Pillow`.
 - `tests/helpers.py`: the pretend messenger and AI, and shortcuts like `consent` and `top_up`. Tests never import
   from each other.

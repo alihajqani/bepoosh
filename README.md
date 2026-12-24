@@ -22,6 +22,11 @@ Python 3.10+, only `requests` and `Pillow`. No local models, no GPU: every AI ca
 2. Its settings: a **Secret** `GATEWAY_SECRET` (`openssl rand -hex 24`) and a custom domain, because `workers.dev` may be blocked.
 3. In `.env`: `TELEGRAM_API_BASE=https://that-domain` and `TELEGRAM_GATEWAY_SECRET`. `deploy/bepoosh.service` is the systemd unit.
 
+Photos need one step more. Measured on our server on 2026-12-24: its connections to Cloudflare stop after about 100 KB down or 30 KB up, on every address and port tried, while connections from Cloudflare to the server carry 1.3 MB. So the Worker comes for the photos (`messenger/relay.py`):
+
+4. A DNS record in the same domain that points to the server (proxied), and `deploy/relay.nginx` with a certificate for it.
+5. In `.env`: `TELEGRAM_RELAY_URL=https://that-name`. Photos stay in memory, need the secret and a one-time address.
+
 ## Several AvalAI keys
 
 `AVALAI_API_KEY=key1,key2`. The keys take turns, each with its own `AVALAI_RPM`. Before a picture the bot asks AvalAI for the credit of the key (`GET /user/v1/credit`, free) and passes over one with less than `AVALAI_MIN_CREDIT`. If AvalAI refuses a key anyway, it rests for 10 minutes and the next one is asked; the admin is told once. Personal keys only (`aa-...`): a project key cannot see its balance and is used until it is refused.
@@ -159,7 +164,7 @@ bepoosh/
     schema.py        tables
     base.py          connection, transactions
     wallets.py, jobs.py, payments.py, shops.py, samples.py, reports.py
-  messenger/       client.py for Bale and Telegram, hub.py for what both bots share
+  messenger/       client.py for Bale and Telegram, hub.py for what both bots share, relay.py: photos through the gateway
 tests/             helpers.py: pretend messenger and AI
-deploy/            systemd units, daily database backup, the Cloudflare Worker for Telegram
+deploy/            systemd units, daily database backup, the Cloudflare Worker for Telegram, nginx for its photos
 ```

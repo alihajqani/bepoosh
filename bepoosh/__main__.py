@@ -15,6 +15,7 @@ from .ai.replies import ProviderError
 from .bot import Bot, run_all
 from .db import DB
 from .messenger import Hub, Messenger
+from .messenger.relay import Relay
 
 
 def provider(cfg: config.Config) -> Provider:
@@ -65,8 +66,10 @@ def main() -> int:
     if cfg.bale_token:
         bots.append(Bot(cfg, Messenger(cfg.bale_token, cfg.bale_base), db, ai, "", hub=hub))
     if cfg.telegram_token:
+        relay = cfg.telegram_relay_url and Relay(cfg.telegram_relay_url, cfg.telegram_gateway_secret,
+                                                 cfg.telegram_relay_port)
         client = Messenger(cfg.telegram_token, cfg.telegram_base, cfg.telegram_proxy,
-                           cfg.telegram_gateway_secret)
+                           cfg.telegram_gateway_secret, relay)
         bots.append(Bot(config.for_telegram(cfg), client, db, ai, "", TELEGRAM, hub))
     ai.keys.report = bots[0].alert
     run_all(bots)

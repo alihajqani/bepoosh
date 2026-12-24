@@ -41,6 +41,8 @@ class Config:
     telegram_base: str = "https://api.telegram.org"
     telegram_proxy: str = ""
     telegram_gateway_secret: str = ""  # for deploy/telegram-gateway.js, when telegram_base points to it
+    telegram_relay_url: str = ""  # https address where the gateway fetches and leaves photos (messenger/relay.py)
+    telegram_relay_port: int = 8021  # where nginx passes them on to
     test_topup: bool = False  # top-ups cost nothing; only with a WALLET-TEST token
 
     @property
@@ -100,6 +102,9 @@ def check_ranges(config: Config) -> None:
         raise ValueError("COMMISSION_PERCENT: must be 100 or less")
     if config.telegram_gateway_secret and not config.telegram_base.startswith("https://"):
         raise ValueError("TELEGRAM_API_BASE: must be the https:// address of the gateway when it has a secret")
+    if config.telegram_relay_url and not (config.telegram_relay_url.startswith("https://")
+                                          and config.telegram_gateway_secret):
+        raise ValueError("TELEGRAM_RELAY_URL: must be an https:// address, and needs TELEGRAM_GATEWAY_SECRET")
     if config.test_topup and not config.wallet_token.startswith("WALLET-TEST"):
         raise ValueError("TEST_TOPUP: gives credit for free, so it needs a WALLET-TEST token in BALE_WALLET_TOKEN")
 
@@ -138,6 +143,8 @@ def load(env_file: str = ".env") -> Config:
         telegram_base=get("TELEGRAM_API_BASE", Config.telegram_base).rstrip("/"),
         telegram_proxy=get("TELEGRAM_PROXY", ""),
         telegram_gateway_secret=get("TELEGRAM_GATEWAY_SECRET", ""),
+        telegram_relay_url=get("TELEGRAM_RELAY_URL", ""),
+        telegram_relay_port=int(get("TELEGRAM_RELAY_PORT", str(Config.telegram_relay_port))),
         test_topup=get("TEST_TOPUP", "0") == "1",
     )
     check_ranges(config)
