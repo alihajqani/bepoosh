@@ -1,39 +1,7 @@
-from bepoosh.ai import Cost, ProviderError, TryOn, Verdict
-from bepoosh.bale import BaleError
-from bepoosh.bot import iran_mobile
-from conftest import msg
-
-
-def accept(bot, user=1):
-    bot.handle({"message": msg(user, "/start")})
-    bot.handle({"callback_query": {"id": "q", "from": {"id": user}, "data": "accept"}})
-
-
-def share_phone(bot, user=1, number="+98 912 345 6789", owner="same"):
-    contact = {"phone_number": number, "first_name": "x"}
-    if owner is not None:
-        contact["user_id"] = user if owner == "same" else owner
-    bot.handle({"message": msg(user, contact=contact)})
-
-
-def consent(bot, user=1):
-    """Terms accepted and phone shared: ready to use, with the free tries."""
-    accept(bot, user)
-    share_phone(bot, user, f"0912000{user:04d}")
-
-
-def top_up(bot, db, user=1, index=0, charge="ch1"):
-    bot.handle({"callback_query": {"id": "q", "from": {"id": user}, "data": f"topup:{index}"}})
-    params = bot.bale.calls[-1][1]
-    paid = {"successful_payment": {"invoice_payload": params["payload"],
-                                   "total_amount": params["prices"][0]["amount"],
-                                   "telegram_payment_charge_id": charge, "provider_payment_charge_id": "w"}}
-    bot.handle({"message": msg(user, **paid)})
-
-
-def try_on(bot, user=1, person="p1", garment="g1"):
-    bot.handle({"message": msg(user, photo=person)})
-    bot.handle({"message": msg(user, photo=garment)})
+from bepoosh.ai.replies import Cost, ProviderError, TryOn, Verdict
+from bepoosh.bot.signup import iran_mobile
+from bepoosh.messenger import MessengerError
+from helpers import accept, consent, msg, paid, share_phone, top_up, try_on
 
 
 def test_nothing_works_before_consent(env):
@@ -92,7 +60,7 @@ def test_provider_failure_refunds_and_account_error_alerts_admin_once(env):
 
 def test_failed_delivery_is_refunded(env):
     bot, bale, ai, db = env
-    bale.photo_error = BaleError("sendPhoto", 500, "boom")
+    bale.photo_error = MessengerError("sendPhoto", 500, "boom")
     consent(bot)
     try_on(bot)
     assert db.user(1)["free"] == 2
@@ -165,7 +133,7 @@ def test_failed_job_refunds_the_wallet_and_still_records_cost(env):
     ai.error = ProviderError("bad", "boom")
     try_on(bot)
     assert db.user(1)["balance"] == 50_000 and not bale.photos
-    bale.photo_error = BaleError("sendPhoto", 500, "boom")
+    bale.photo_error = MessengerError("sendPhoto", 500, "boom")
     ai.error = None
     bot.handle({"message": msg(1, photo="g2")})
     assert db.user(1)["balance"] == 50_000  # delivery failed: refunded

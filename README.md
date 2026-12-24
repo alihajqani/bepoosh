@@ -62,7 +62,7 @@ An image request that times out is not sent again: AvalAI may already have made 
 
 ## Is it still the same person?
 
-The model sometimes makes the body wider, moves the hands or crops the photo, whatever the prompt says. The main cause was size: a shop photo fills its frame, and the model enlarged the body to meet it. So (`images.View`, `images.fit_item`):
+The model sometimes makes the body wider, moves the hands or crops the photo, whatever the prompt says. The main cause was size: a shop photo fills its frame, and the model enlarged the body to meet it. So (`ai/framing.py`):
 
 - The model gets only the part of the photo around the person, enlarged; the finished part is put back into the photo behind a soft edge.
 - The item is cut out of its photo (the safety check says where it is) and put on a large white frame of the same shape, as wide as the body. The frame is 2560 high because a small item came back with a blurred fabric and the collar of the old jacket.
@@ -73,7 +73,7 @@ The whole path on two photos of one person with a short-sleeved shirt, a T-shirt
 
 Still, each picture is checked before it is sent:
 
-1. Free, on this computer (`images.flaws`): the frame shape, and whether the changed area is more than 1.1 x as wide as the body in the customer's photo.
+1. Free, on this computer (`ai/quality.py`): the frame shape, and whether the changed area is more than 1.1 x as wide as the body in the customer's photo.
 2. The vision model (about 280 toman): pose, held objects, face, framing, new bare skin, and whether the item looks like its shop photo. It did not notice a wider body in tests, which is why step 1 exists.
 
 A picture with any fault is made once more. If a picture without a serious fault (body, face, framing, new bare skin) exists after that, the latest such one is sent and charged, small faults (pose, held objects, look of the item) or not. Otherwise nothing is sent, the money goes back, and AvalAI's bill for both (about 20,000 toman) is ours. The log says why each one was refused.
@@ -106,4 +106,35 @@ Put the real wallet token back, set `TEST_TOPUP=0`, and do not carry the test da
 
 ## Files
 
-`bepoosh/bot.py` handlers and job runner · `ai.py` AvalAI client · `bale.py` client for Bale and Telegram · `hub.py` what both bots share · `accounts.py` account ids · `db.py` SQLite (wallet, phones, jobs with provider cost, payments, no photos) · `texts.py` all Persian text · `images.py` clean-up
+```
+bepoosh/
+  __main__.py      starts the bots, or tries the AI on two files
+  config.py        settings from .env
+  accounts.py      one number per account: Bale plain, Telegram negative
+  texts.py         all Persian text
+  bot/             what the bot does
+    bot.py           which part answers which message or button
+    base.py          what every part uses: settings, sending, alerts
+    polling.py       receiving updates, retries, hourly housekeeping
+    signup.py        terms and phone number
+    menu.py          buttons
+    tryon.py         a photo arrives, the job, the refund
+    payments.py      wallet page, invoices, money that arrives
+    shops.py         shop links and the shop owner's page
+    admin.py         the admin's panel and commands
+  ai/              making the picture
+    fitting.py       one try-on: check, make, compare, once more
+    provider.py      AvalAI client
+    prompts.py       what the models are asked
+    replies.py       reading their answers
+    photos.py        cleaning the customer's files
+    framing.py       the view around the person, the item at the right size, putting the result back
+    quality.py       faults found without AI, and which ones are serious
+  db/              SQLite (no photos)
+    schema.py        tables
+    base.py          connection, transactions
+    wallets.py, jobs.py, payments.py, shops.py, reports.py
+  messenger/       client.py for Bale and Telegram, hub.py for what both bots share
+tests/             helpers.py: pretend messenger and AI
+deploy/            daily database backup
+```

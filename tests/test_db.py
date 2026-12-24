@@ -1,15 +1,4 @@
-def paid(db, user, toman=100_000, charge="c1"):
-    payload, rial = db.new_order(user, toman)
-    return db.pay(charge, payload, user, rial, "t")
-
-
-def reserve(db, user, free_cap=50, attempts=30, price=25_000):
-    return db.reserve(user, free_cap, attempts, price)
-
-
-def ready(db, user=1):
-    db.user(user)
-    db.verify_phone(user, f"98912000000{user}")
+from helpers import paid, ready, reserve
 
 
 def test_free_trials_come_with_the_phone_then_no_credit(db):

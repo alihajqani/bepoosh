@@ -1,16 +1,5 @@
 from bepoosh import texts
-from conftest import msg
-from test_bot import consent, accept
-
-ADMIN = 999
-
-
-def press(bot, user, data):
-    bot.handle({"callback_query": {"id": "q", "from": {"id": user}, "data": data}})
-
-
-def say(bot, user, text):
-    bot.handle({"message": msg(user, text)})
+from helpers import ADMIN, accept, consent, msg, press, say
 
 
 def test_menu_has_bottom_and_inline_buttons_and_both_work(env):

@@ -1,10 +1,10 @@
 import sqlite3
 
-from bepoosh.db import DB, SCHEMA
-from conftest import msg
-from test_bot import consent, share_phone, accept, top_up, try_on
+from bepoosh.db import DB
+from bepoosh.db.schema import SCHEMA
+from helpers import ADMIN, accept, consent, msg, paid, share_phone, top_up, try_on
 
-OWNER, ADMIN = 50, 999
+OWNER = 50
 
 
 def make_shop(bot, code="myshop"):

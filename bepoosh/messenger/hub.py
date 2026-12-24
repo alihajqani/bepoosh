@@ -5,9 +5,9 @@ import logging
 import threading
 import time
 
-from . import texts
-from .accounts import BALE, TELEGRAM, platform_of
-from .bale import BaleError
+from .. import texts
+from ..accounts import BALE, TELEGRAM, platform_of
+from .client import MessengerError
 
 log = logging.getLogger("bepoosh")
 SITES = {BALE: "https://ble.ir/", TELEGRAM: "https://t.me/"}
@@ -29,7 +29,7 @@ class Hub:
             return log.warning("no messenger for %s", account)
         try:
             client.send(account, text, buttons)
-        except BaleError as error:
+        except MessengerError as error:
             log.warning("send to %s failed: %s", account, error)
 
     def muted(self, key: str) -> bool:

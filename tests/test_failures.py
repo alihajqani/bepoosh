@@ -1,26 +1,19 @@
 """What is left, what the person sees and what they can do next when something goes wrong halfway."""
 import sqlite3
+import time
 from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
 import requests
 
-from bepoosh import db as db_module
 from bepoosh import texts
-from bepoosh.ai import Cost, Provider, ProviderError, TryOn, Verdict
-from bepoosh.bale import BaleError
+from bepoosh.ai.provider import Provider
+from bepoosh.ai.replies import Cost, ProviderError, TryOn, Verdict
+from bepoosh.bot import run_all
 from bepoosh.config import load
-from conftest import jpeg, msg
-from test_bot import consent, top_up, try_on
-from test_db import paid, ready, reserve
-from test_menu import press
-
-ADMIN = 999
-
-
-class Stop(BaseException):
-    """Ends the endless loop, like a killed process: nothing in the bot may catch it."""
+from bepoosh.messenger import MessengerError
+from helpers import ADMIN, Stop, consent, jpeg, msg, paid, press, ready, reserve, top_up, try_on
 
 
 def run_batches(bot, *batches):
@@ -31,15 +24,15 @@ def run_batches(bot, *batches):
             raise Stop
         return left.pop(0)
 
-    bot.bale.updates = updates
+    bot.api.updates = updates
     with pytest.raises(Stop):
-        bot.run()
+        run_all([bot])
 
 
 def payment(bot, user=1, charge="c1"):
     """A top-up the user has already paid for: the update Bale sends us."""
     bot.handle({"callback_query": {"id": "q", "from": {"id": user}, "data": "topup:0"}})
-    params = bot.bale.calls[-1][1]
+    params = bot.api.calls[-1][1]
     return {"update_id": 7, "message": msg(user, successful_payment={
         "invoice_payload": params["payload"], "total_amount": params["prices"][0]["amount"],
         "telegram_payment_charge_id": charge})}
@@ -118,7 +111,7 @@ def test_offset_is_saved_after_each_update_not_after_the_batch(env):
 def test_a_failed_tap_is_answered(env):
     bot, bale, ai, db = env
     consent(bot)
-    bale.call = fail(99, BaleError("sendInvoice", 400, "bad"), bale.call)
+    bale.call = fail(99, MessengerError("sendInvoice", 400, "bad"), bale.call)
     run_batches(bot, [{"update_id": 1, "callback_query": {"id": "q", "from": {"id": 1}, "data": "topup:0"}}])
     assert bale.texts(1)[-1] == texts.ERROR
 
@@ -126,7 +119,7 @@ def test_a_failed_tap_is_answered(env):
 def test_invoice_with_unknown_outcome_is_not_called_a_failure(env):
     bot, bale, ai, db = env
     consent(bot)
-    bale.call = fail(99, BaleError("sendInvoice", 0, "ReadTimeout", unknown=True), bale.call)
+    bale.call = fail(99, MessengerError("sendInvoice", 0, "ReadTimeout", unknown=True), bale.call)
     run_batches(bot, [{"update_id": 1, "callback_query": {"id": "q", "from": {"id": 1}, "data": "topup:0"}}])
     assert bale.texts(1)[-1] == texts.INVOICE_UNSURE
 
@@ -175,7 +168,7 @@ def test_wallets_add_up_through_every_kind_of_movement(env):
     try_on(bot)  # free
     for garment in ("g2", "g1"):  # free, then paid
         bot.handle({"message": msg(1, photo=garment)})
-    bale.photo_error = BaleError("sendPhoto", 500, "boom")
+    bale.photo_error = MessengerError("sendPhoto", 500, "boom")
     bot.handle({"message": msg(1, photo="g2")})  # refunded
     assert db.unbalanced() == []
     assert db.reserve(1, 50, 30, 25_000)[0] and db.unbalanced() == []  # still running: already charged
@@ -187,7 +180,7 @@ def test_wallet_that_does_not_add_up_alerts_admin_once(env, monkeypatch):
     db._conn.execute("UPDATE users SET balance=7000 WHERE id=1")
     assert db.unbalanced() == [1]
     bot.housekeeping()
-    monkeypatch.setattr("bepoosh.bot.time.time", lambda t=__import__("time").time() + 90_000: t)
+    monkeypatch.setattr("time.time", lambda t=__import__("time").time() + 90_000: t)
     bot.housekeeping()  # a day later, the same wallet: nothing new to say
     assert len([t for t in bale.texts(ADMIN) if "wallet" in t]) == 1
 
@@ -272,7 +265,7 @@ def test_old_job_does_not_erase_a_newer_photo(env):
 
 def test_daily_limits_start_again_at_midnight_in_tehran(db, monkeypatch):
     clock = [datetime(2026, 12, 23, 20, 25, tzinfo=timezone.utc).timestamp()]  # 23:55 in Tehran
-    monkeypatch.setattr(db_module.time, "time", lambda: clock[0])
+    monkeypatch.setattr(time, "time", lambda: clock[0])
     ready(db)
     paid(db, 1, 100_000)
     db.finish(reserve(db, 1, attempts=1)[0], "done")

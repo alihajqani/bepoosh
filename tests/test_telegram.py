@@ -6,17 +6,15 @@ import pytest
 
 from bepoosh import config, texts
 from bepoosh.accounts import BALE, TELEGRAM, account_id, platform_of, raw_id
-from bepoosh.bale import BaleError
-from bepoosh.bot import Bot, iran_mobile, run_all
+from bepoosh.bot import Bot, run_all
+from bepoosh.bot.signup import iran_mobile
 from bepoosh.config import Config
 from bepoosh.db import DB
-from bepoosh.hub import Hub
-from conftest import FakeBale, jpeg, msg
-from test_bot import accept, share_phone, top_up, try_on
-from test_failures import Stop
+from bepoosh.messenger import Hub, MessengerError
+from helpers import ADMIN, FakeMessenger, Stop, accept, jpeg, msg, press, share_phone, top_up, try_on
 
 PHONE = "+98 912 345 6789"
-ADMIN, TG_ADMIN = 999, 888
+TG_ADMIN = 888
 
 
 def tg(raw):
@@ -30,7 +28,7 @@ def both(cfg, db, env):
     hub, bots = Hub(), []
     settings = Config(**{**cfg.__dict__, "telegram_token": "T", "telegram_admin_id": TG_ADMIN})
     for platform, own in ((BALE, settings), (TELEGRAM, config.for_telegram(settings))):
-        client = FakeBale()
+        client = FakeMessenger()
         client.files = {"p1": jpeg(), "g1": jpeg(color="blue"), "g2": jpeg(color="green")}
         bot = Bot(own, client, db, ai, f"bepoosh_{platform}", platform, hub)
         bot.pool = type("Inline", (), {"submit": staticmethod(lambda fn, *a: fn(*a))})()
@@ -76,7 +74,7 @@ def test_top_up_on_bale_is_spent_on_telegram(both, first_form, second_form):
     try_on(telegram, 70)
     telegram.handle({"message": msg(70, photo="g2")})
     telegram.handle({"message": msg(70, photo="g1")})  # free tries are used: this one is paid
-    assert len(telegram.bale.photos) == 3 and not bale.bale.photos
+    assert len(telegram.api.photos) == 3 and not bale.api.photos
     assert db.user(1)["balance"] == db.user(tg(70))["balance"] == 25_000
     assert db.unbalanced() == []
 
@@ -137,9 +135,9 @@ def test_blocking_covers_both_messengers(both):
     join(bale, 1)
     db.set_blocked(1, True)
     join(telegram, 70)
-    assert telegram.bale.texts(tg(70))[-1] == texts.BLOCKED
+    assert telegram.api.texts(tg(70))[-1] == texts.BLOCKED
     telegram.handle({"message": msg(70, "/wallet")})
-    assert telegram.bale.texts(tg(70))[-1] == texts.BLOCKED
+    assert telegram.api.texts(tg(70))[-1] == texts.BLOCKED
 
 
 # ---- the phone must be proven
@@ -157,15 +155,15 @@ def test_a_number_that_is_not_proven_never_opens_a_wallet(both):
     accept(bale, 67)
     share_phone(bale, 67, "09120000009", owner=None)
     assert db.user(67)["phone"] is None
-    assert any("user_id" in t for t in bale.bale.texts(ADMIN))  # if Bale never sends it, the admin hears at once
+    assert any("user_id" in t for t in bale.api.texts(ADMIN))  # if Bale never sends it, the admin hears at once
 
 
 def test_the_other_account_is_told_when_a_new_one_joins_the_wallet(both):
     bale, telegram, db = both
     join(bale, 1)
-    assert texts.account_joined(tg(70)) not in bale.bale.texts(1)
+    assert texts.account_joined(tg(70)) not in bale.api.texts(1)
     join(telegram, 70)
-    assert bale.bale.texts(1)[-1] == texts.account_joined(tg(70)) and "تلگرام" in bale.bale.texts(1)[-1]
+    assert bale.api.texts(1)[-1] == texts.account_joined(tg(70)) and "تلگرام" in bale.api.texts(1)[-1]
 
 
 # ---- referral
@@ -173,7 +171,7 @@ def test_the_other_account_is_told_when_a_new_one_joins_the_wallet(both):
 def test_shop_link_exists_for_both_and_telegram_arrivals_earn_commission(both):
     bale, telegram, db = both
     bale.handle({"message": msg(ADMIN, "/newshop myshop 50 My Shop")})
-    reply = bale.bale.texts(ADMIN)[-1]
+    reply = bale.api.texts(ADMIN)[-1]
     assert "https://ble.ir/bepoosh_bale?start=myshop" in reply
     assert "https://t.me/bepoosh_telegram?start=myshop" in reply
     telegram.handle({"message": msg(70, "/start myshop")})
@@ -236,14 +234,14 @@ def test_telegram_wallet_points_to_bale_and_never_sends_an_invoice(both):
     bale, telegram, db = both
     join(telegram, 70)
     telegram.handle({"message": msg(70, "/wallet")})
-    button = telegram.bale.sent[-1][2][0][0]
-    assert button["url"] == "https://ble.ir/bepoosh_bale" and "بله" in telegram.bale.texts(tg(70))[-1]
+    button = telegram.api.sent[-1][2][0][0]
+    assert button["url"] == "https://ble.ir/bepoosh_bale" and "بله" in telegram.api.texts(tg(70))[-1]
     telegram.handle({"callback_query": {"id": "q", "from": {"id": 70}, "data": "topup:0"}})
     db.add_shop("myshop", tg(70), "My Shop")
     telegram.handle({"message": msg(70, "/shop")})
-    assert "https://ble.ir/bepoosh_bale" in str(telegram.bale.sent[-1][2])
+    assert "https://ble.ir/bepoosh_bale" in str(telegram.api.sent[-1][2])
     telegram.handle({"callback_query": {"id": "q", "from": {"id": 70}, "data": "plan:0:myshop"}})
-    assert "sendInvoice" not in [c[0] for c in telegram.bale.calls]
+    assert "sendInvoice" not in [c[0] for c in telegram.api.calls]
 
 
 # ---- admin
@@ -264,15 +262,15 @@ def test_admin_card_shows_both_accounts_and_a_phone_beats_a_lookalike_id(both):
     join(bale, 9120000001, "09120000002")  # an id that reads like the first person's phone
     bale.handle({"callback_query": {"id": "q", "from": {"id": ADMIN}, "data": "adm:find"}})
     bale.handle({"message": msg(ADMIN, "09120000001")})
-    card = bale.bale.texts(ADMIN)[-1]
-    assert "بله 1" in card and "تلگرام 70" in card and "adm:free:1'" in str(bale.bale.sent[-1][2])
+    card = bale.api.texts(ADMIN)[-1]
+    assert "بله 1" in card and "تلگرام 70" in card and "adm:free:1'" in str(bale.api.sent[-1][2])
 
 
 def test_alerts_reach_the_admin_on_both_once(both):
     bale, telegram, db = both
     bale.alert("k", "trouble")
     telegram.alert("k", "trouble")
-    assert len(bale.bale.texts(ADMIN)) == len(telegram.bale.texts(tg(TG_ADMIN))) == 1
+    assert len(bale.api.texts(ADMIN)) == len(telegram.api.texts(tg(TG_ADMIN))) == 1
 
 
 def test_new_shop_from_a_telegram_forward(both):
@@ -310,11 +308,11 @@ def test_telegram_updates_do_not_move_the_bale_offset(both):
             raise Stop
         return batches.pop()
 
-    telegram.bale.updates = updates
+    telegram.api.updates = updates
     with pytest.raises(Stop):
-        telegram.run()
+        run_all([telegram])
     assert (db.offset(), db.offset(TELEGRAM)) == (10, 500)
-    assert telegram.bale.texts(tg(70)) == ["70"]  # /id shows the plain Telegram id
+    assert telegram.api.texts(tg(70)) == ["70"]  # /id shows the plain Telegram id
 
 
 def test_interrupted_jobs_are_refunded_once_and_told_on_the_right_messenger(both):
@@ -332,23 +330,23 @@ def test_interrupted_jobs_are_refunded_once_and_told_on_the_right_messenger(both
         assert done.wait(5)
         raise Stop
 
-    telegram.bale.updates, bale.bale.updates = telegram_updates, bale_updates
+    telegram.api.updates, bale.api.updates = telegram_updates, bale_updates
     with pytest.raises(Stop):
         run_all([bale, telegram])
-    assert telegram.bale.texts(tg(70)).count(texts.RESTARTED) == 1 and texts.RESTARTED not in bale.bale.texts()
+    assert telegram.api.texts(tg(70)).count(texts.RESTARTED) == 1 and texts.RESTARTED not in bale.api.texts()
     assert db.user(tg(70))["free"] == 2
 
 
 def test_telegram_being_unreachable_does_not_stop_bale(both, monkeypatch):
     bale, telegram, db = both
-    monkeypatch.setattr("bepoosh.bot.time.sleep", lambda s: threading.Event().wait(0.001))
+    monkeypatch.setattr("time.sleep", lambda s: threading.Event().wait(0.001))
     told = threading.Event()
 
     def down(offset):
-        raise BaleError("getUpdates", 0, "ConnectTimeout")
+        raise MessengerError("getUpdates", 0, "ConnectTimeout")
 
-    real = bale.bale.send
-    bale.bale.send = lambda account, *a, **kw: (real(account, *a, **kw), account == ADMIN and told.set())
+    real = bale.api.send
+    bale.api.send = lambda account, *a, **kw: (real(account, *a, **kw), account == ADMIN and told.set())
     batches = [[{"update_id": 1, "message": msg(1, "/id")}]]
 
     def bale_updates(offset):
@@ -357,18 +355,18 @@ def test_telegram_being_unreachable_does_not_stop_bale(both, monkeypatch):
         assert told.wait(5)
         raise Stop
 
-    telegram.bale.updates, bale.bale.updates = down, bale_updates
+    telegram.api.updates, bale.api.updates = down, bale_updates
     with pytest.raises(Stop):
         run_all([bale, telegram])
-    assert bale.bale.texts(1) == ["1"]
-    assert "telegram" in bale.bale.texts(ADMIN)[0]  # the admin hears about it on the one that works
+    assert bale.api.texts(1) == ["1"]
+    assert "telegram" in bale.api.texts(ADMIN)[0]  # the admin hears about it on the one that works
 
 
 def test_name_is_asked_until_the_messenger_answers(both, monkeypatch):
     bale, _, db = both
-    monkeypatch.setattr("bepoosh.bot.time.sleep", lambda s: None)
+    monkeypatch.setattr("time.sleep", lambda s: None)
     bale.hub.names.pop(BALE)
-    answers = [BaleError("getMe", 0, "x"), {"username": "real_name"}]
+    answers = [MessengerError("getMe", 0, "x"), {"username": "real_name"}]
 
     def call(method, **params):
         answer = answers.pop(0)
@@ -379,9 +377,9 @@ def test_name_is_asked_until_the_messenger_answers(both, monkeypatch):
     def stop(offset):
         raise Stop
 
-    bale.bale.call, bale.bale.updates = call, stop
+    bale.api.call, bale.api.updates = call, stop
     with pytest.raises(Stop):
-        bale.run()
+        run_all([bale])
     assert "https://ble.ir/real_name?start=c" in bale.hub.links("c")
 
 

@@ -9,13 +9,13 @@ from typing import Any
 import requests
 from urllib3 import exceptions as net
 
-from .accounts import raw_id
+from ..accounts import raw_id
 
 log = logging.getLogger("bepoosh")
 MAX_DOWNLOAD = 10 * 1024 * 1024
 
 
-class BaleError(Exception):
+class MessengerError(Exception):
     """`unknown`: the request may have been carried out, only the answer was lost."""
 
     def __init__(self, method: str, code: int, description: str, retry_after: int | None = None,
@@ -32,7 +32,7 @@ def never_sent(error: requests.RequestException) -> bool:
     return isinstance(reason, (net.NewConnectionError, net.ConnectTimeoutError, net.ProxyError, net.SSLError))
 
 
-class Bale:
+class Messenger:
     """Methods take account ids (see accounts.py); the messenger gets its own plain chat id."""
 
     def __init__(self, token: str, base: str = "https://tapi.bale.ai", proxy: str = ""):
@@ -49,7 +49,7 @@ class Bale:
         for attempt in range(retries + 1):
             try:
                 return self._once(method, files, timeout, params)
-            except BaleError as error:
+            except MessengerError as error:
                 # Retry only when the server is busy or unreachable, never on a refused request.
                 if attempt == retries or error.code not in (0, 429, 500, 502, 503, 504):
                     raise
@@ -68,7 +68,7 @@ class Bale:
                 response = requests.post(url, json=params, timeout=timeout, proxies=self._proxies)
         except requests.RequestException as error:
             # "from None": the original message contains the URL, and the URL contains the token.
-            raise BaleError(method, 0, type(error).__name__, unknown=not never_sent(error)) from None
+            raise MessengerError(method, 0, type(error).__name__, unknown=not never_sent(error)) from None
         try:
             body = response.json()
         except ValueError:
@@ -76,7 +76,7 @@ class Bale:
         if not isinstance(body, dict) or not body.get("ok"):
             body = body if isinstance(body, dict) else {}
             retry_after = (body.get("parameters") or {}).get("retry_after")
-            raise BaleError(method, body.get("error_code") or response.status_code,
+            raise MessengerError(method, body.get("error_code") or response.status_code,
                             str(body.get("description", "no description")), retry_after)
         return body.get("result")
 
@@ -91,7 +91,7 @@ class Bale:
         try:
             return self.call("sendMessage", repeat_unknown=False, chat_id=chat_id, text=text,
                              reply_markup=markup or ({"inline_keyboard": buttons} if buttons else None))
-        except BaleError as error:
+        except MessengerError as error:
             if not error.unknown:
                 raise
             log.warning("message to %s probably arrived, its answer was lost", chat_id)
@@ -109,12 +109,12 @@ class Bale:
         try:
             with requests.get(f"{self._files}/{path}", stream=True, timeout=60, proxies=self._proxies) as response:
                 if response.status_code != 200:
-                    raise BaleError("download", response.status_code, "file not available")
+                    raise MessengerError("download", response.status_code, "file not available")
                 data = bytearray()
                 for chunk in response.iter_content(65536):
                     data += chunk
                     if len(data) > MAX_DOWNLOAD:
-                        raise BaleError("download", 413, "file too large")
+                        raise MessengerError("download", 413, "file too large")
                 return bytes(data)
         except requests.RequestException as error:
-            raise BaleError("download", 0, type(error).__name__) from None
+            raise MessengerError("download", 0, type(error).__name__) from None

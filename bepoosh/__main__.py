@@ -6,13 +6,15 @@ import logging
 import sys
 from pathlib import Path
 
-from . import config, images
-from .ai import Provider, ProviderError
-from .bale import Bale
+from . import config
 from .accounts import TELEGRAM
+from .ai.framing import View
+from .ai.photos import prepare
+from .ai.provider import Provider
+from .ai.replies import ProviderError
 from .bot import Bot, run_all
 from .db import DB
-from .hub import Hub
+from .messenger import Hub, Messenger
 
 
 def provider(cfg: config.Config) -> Provider:
@@ -25,18 +27,19 @@ def try_files(person: str, garment: str, out: str) -> int:
         print("AVALAI_API_KEY is missing: not verified, nothing was sent.")
         return 2
     ai = provider(cfg)
-    p, g = images.prepare(Path(person).read_bytes()), images.prepare(Path(garment).read_bytes())
+    p, g = prepare(Path(person).read_bytes()), prepare(Path(garment).read_bytes())
     try:
         verdict = ai.check(p, g)
         print("check:", verdict)
         if not verdict.ok:
             return 1
-        view = images.View(p, verdict.body)
+        view = View(p, verdict.body)
         result = ai.try_on(view.photo, g, view.body_width, verdict.item)
         Path(out).write_bytes(view.put_back(result.image))
         found, extra = ai.flaws(view.photo, result.image, g, view.body_width)
         print("quality:", ", ".join(found) or "nothing wrong found")
-        print(f"cost: check {verdict.cost.toman} toman, try-on {result.cost.toman} toman, quality {extra.toman} toman (AvalAI estimate)")
+        print(f"cost: check {verdict.cost.toman} toman, try-on {result.cost.toman} toman, "
+              f"quality {extra.toman} toman (AvalAI estimate)")
     except ProviderError as error:
         print("provider error:", error)
         return 1
@@ -59,9 +62,9 @@ def main() -> int:
     db = DB(cfg.db_path, cfg.free_trials, cfg.commission_percent, cfg.commission_days, cfg.shop_user_limit)
     ai, hub, bots = provider(cfg), Hub(), []
     if cfg.bale_token:
-        bots.append(Bot(cfg, Bale(cfg.bale_token, cfg.bale_base), db, ai, "", hub=hub))
+        bots.append(Bot(cfg, Messenger(cfg.bale_token, cfg.bale_base), db, ai, "", hub=hub))
     if cfg.telegram_token:
-        client = Bale(cfg.telegram_token, cfg.telegram_base, cfg.telegram_proxy)
+        client = Messenger(cfg.telegram_token, cfg.telegram_base, cfg.telegram_proxy)
         bots.append(Bot(config.for_telegram(cfg), client, db, ai, "", TELEGRAM, hub))
     run_all(bots)
     return 0

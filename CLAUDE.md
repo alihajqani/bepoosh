@@ -11,16 +11,21 @@ pay real money here, on phones, in Persian. Setup, flow, prices and what is stil
 
 ## Where things go
 
-- `bot.py` updates and the try-on job, `shops.py` and `admin.py` are mixed into `Bot`.
-- `db.py` is the only place that touches SQL; `texts.py` is the only place with Persian text for users.
-- `ai.py` and `bale.py` are the only places that touch the network. Keep dependencies to `requests` and `Pillow`.
-- `hub.py` is what the bots share: sending to the other messenger, links, alerts.
-- A new column goes in `ADDED_COLUMNS` (existing databases are upgraded on start), not in `SCHEMA`.
+- `bot/`: what happens on a message, one topic per file. Each file has a class that inherits `bot/base.py` and the
+  parts it calls; `bot/bot.py` joins them and decides which part answers. Put new work in its topic's file.
+- `db/`: the only place that touches SQL, joined the same way in `db/__init__.py`. A new column goes in
+  `ADDED_COLUMNS` in `db/schema.py` (existing databases are upgraded on start), not in `SCHEMA`.
+- `ai/`: the picture. `fitting.py` runs one try-on; `provider.py` is its only file that touches the network.
+- `messenger/`: `client.py` talks to Bale and Telegram; `hub.py` is what the bots share: links, alerts, sending to
+  the other messenger.
+- `texts.py` is the only place with Persian text for users. Keep dependencies to `requests` and `Pillow`.
+- `tests/helpers.py`: the pretend messenger and AI, and shortcuts like `consent` and `top_up`. Tests never import
+  from each other.
 
 ## Accounts and wallets
 
 - An account id is one integer: a Bale id as it is, a Telegram id negative (`accounts.py`). Raw ids are converted only
-  on arrival (`Bot.account`) and on sending (`bale.py`).
+  on arrival (`Bot.account`) and on sending (`messenger/client.py`).
 - Wallet = phone number (table `users`); account = one person on one messenger (table `accounts`). `DB` methods take an
   account id and find the wallet with `_wallet()`; never write `WHERE user_id=?` with an account id.
 - Sharing a phone opens the money behind it. Never loosen the proof in `Bot.on_contact`.

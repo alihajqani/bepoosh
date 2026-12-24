@@ -4,10 +4,10 @@ import io
 import pytest
 from PIL import Image
 
-from bepoosh import images
-from bepoosh.ai import Cost, ProviderError, Verdict, parse_cost, parse_image, parse_verdict
+from bepoosh.ai.photos import BadImage, prepare
+from bepoosh.ai.replies import Cost, ProviderError, Verdict, parse_cost, parse_image, parse_verdict
 from bepoosh.config import load, parse_topups
-from conftest import jpeg
+from helpers import jpeg
 
 
 def test_topups_parse_and_reject_garbage():
@@ -38,18 +38,18 @@ def test_prepare_strips_metadata_resizes_and_rejects():
     exif = Image.Exif()
     exif[0x010F] = "SecretCamera"
     img.save(big, "JPEG", exif=exif)
-    out = images.prepare(big.getvalue())
+    out = prepare(big.getvalue())
     result = Image.open(io.BytesIO(out))
     assert max(result.size) == 1280 and not result.getexif()
     for bad in (b"not an image", jpeg((100, 100))):
-        with pytest.raises(images.BadImage):
-            images.prepare(bad)
+        with pytest.raises(BadImage):
+            prepare(bad)
 
 
 def test_prepare_flattens_transparency():
     png = io.BytesIO()
     Image.new("RGBA", (400, 400), (0, 0, 0, 0)).save(png, "PNG")
-    pixel = Image.open(io.BytesIO(images.prepare(png.getvalue()))).getpixel((10, 10))
+    pixel = Image.open(io.BytesIO(prepare(png.getvalue()))).getpixel((10, 10))
     assert min(pixel) > 240  # transparent became white, not black
 
 
