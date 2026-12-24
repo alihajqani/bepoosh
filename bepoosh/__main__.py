@@ -18,12 +18,13 @@ from .messenger import Hub, Messenger
 
 
 def provider(cfg: config.Config) -> Provider:
-    return Provider(cfg.avalai_key, cfg.avalai_base, cfg.image_model, cfg.vision_model, rpm=cfg.avalai_rpm)
+    return Provider(cfg.avalai_key, cfg.avalai_base, cfg.image_model, cfg.vision_model, rpm=cfg.avalai_rpm,
+                    picture_credit=cfg.avalai_min_credit)
 
 
 def try_files(person: str, garment: str, out: str) -> int:
     cfg = config.load()
-    if not cfg.avalai_key:
+    if not cfg.avalai_keys:
         print("AVALAI_API_KEY is missing: not verified, nothing was sent.")
         return 2
     ai = provider(cfg)
@@ -53,7 +54,7 @@ def main() -> int:
         return try_files(*sys.argv[2:])
     cfg = config.load()
     missing = [n for n, v in (("BALE_TOKEN or TELEGRAM_TOKEN", cfg.bale_token or cfg.telegram_token),
-                              ("AVALAI_API_KEY", cfg.avalai_key)) if not v]
+                              ("AVALAI_API_KEY", cfg.avalai_keys)) if not v]
     if missing:
         print("Missing in .env:", ", ".join(missing))
         return 2
@@ -64,8 +65,10 @@ def main() -> int:
     if cfg.bale_token:
         bots.append(Bot(cfg, Messenger(cfg.bale_token, cfg.bale_base), db, ai, "", hub=hub))
     if cfg.telegram_token:
-        client = Messenger(cfg.telegram_token, cfg.telegram_base, cfg.telegram_proxy)
+        client = Messenger(cfg.telegram_token, cfg.telegram_base, cfg.telegram_proxy,
+                           cfg.telegram_gateway_secret)
         bots.append(Bot(config.for_telegram(cfg), client, db, ai, "", TELEGRAM, hub))
+    ai.keys.report = bots[0].alert
     run_all(bots)
     return 0
 

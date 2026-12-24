@@ -6,13 +6,14 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .accounts import TELEGRAM, account_id
+from .ai.keys import split_keys
 
 
 @dataclass(frozen=True)
 class Config:
     bale_token: str = ""
     wallet_token: str = ""
-    avalai_key: str = ""
+    avalai_key: str = ""  # one key, or several separated by commas
     admin_id: int | None = None
     support_contact: str = ""
     image_model: str = "gemini-3.1-flash-lite-image"
@@ -24,7 +25,8 @@ class Config:
     payout_min: int = 200_000
     shop_plans: tuple[tuple[int, int], ...] = ((100, 2_000_000), (300, 5_400_000))  # (try-ons, toman) per 30 days
     shop_user_limit: int = 3  # sponsored try-ons one customer may use per plan period
-    avalai_rpm: int = 5  # requests per minute AvalAI allows this account (0 = no limit)
+    avalai_rpm: int = 5  # requests per minute AvalAI allows one account (0 = no limit)
+    avalai_min_credit: int = 15_000  # toman a key must have before it is asked for a picture
     free_trials: int = 1
     daily_free_limit: int = 50
     daily_user_attempts: int = 30
@@ -38,7 +40,12 @@ class Config:
     telegram_support: str = ""
     telegram_base: str = "https://api.telegram.org"
     telegram_proxy: str = ""
+    telegram_gateway_secret: str = ""  # for deploy/telegram-gateway.js, when telegram_base points to it
     test_topup: bool = False  # top-ups cost nothing; only with a WALLET-TEST token
+
+    @property
+    def avalai_keys(self) -> tuple[str, ...]:
+        return split_keys(self.avalai_key)
 
 
 def for_telegram(config: Config) -> Config:
@@ -84,12 +91,15 @@ def check_ranges(config: Config) -> None:
     """Stop at start on a value that would give try-ons away, pay shops more than they bring, or crash later."""
     at_least = {"PRICE_TOMAN": 1, "WORKERS": 1, "COMMISSION_PERCENT": 0, "COMMISSION_DAYS": 0, "PAYOUT_MIN": 0,
                 "SHOP_USER_LIMIT": 0, "AVALAI_RPM": 0, "FREE_TRIALS": 0, "DAILY_FREE_LIMIT": 0,
-                "DAILY_USER_ATTEMPTS": 0, "SHARE_REWARD": 0}
+                "DAILY_USER_ATTEMPTS": 0, "SHARE_REWARD": 0,
+                "AVALAI_MIN_CREDIT": 0}
     for name, low in at_least.items():
         if getattr(config, name.lower()) < low:
             raise ValueError(f"{name}: must be {low} or more")
     if config.commission_percent > 100:
         raise ValueError("COMMISSION_PERCENT: must be 100 or less")
+    if config.telegram_gateway_secret and not config.telegram_base.startswith("https://"):
+        raise ValueError("TELEGRAM_API_BASE: must be the https:// address of the gateway when it has a secret")
     if config.test_topup and not config.wallet_token.startswith("WALLET-TEST"):
         raise ValueError("TEST_TOPUP: gives credit for free, so it needs a WALLET-TEST token in BALE_WALLET_TOKEN")
 
@@ -113,6 +123,7 @@ def load(env_file: str = ".env") -> Config:
         shop_plans=parse_plans(get("SHOP_PLANS", "100:2000000,300:5400000")),
         shop_user_limit=int(get("SHOP_USER_LIMIT", "3")),
         avalai_rpm=int(get("AVALAI_RPM", str(Config.avalai_rpm))),
+        avalai_min_credit=int(get("AVALAI_MIN_CREDIT", str(Config.avalai_min_credit))),
         free_trials=int(get("FREE_TRIALS", "1")),
         daily_free_limit=int(get("DAILY_FREE_LIMIT", "50")),
         daily_user_attempts=int(get("DAILY_USER_ATTEMPTS", "30")),
@@ -126,6 +137,7 @@ def load(env_file: str = ".env") -> Config:
         telegram_support=get("TELEGRAM_SUPPORT_CONTACT", ""),
         telegram_base=get("TELEGRAM_API_BASE", Config.telegram_base).rstrip("/"),
         telegram_proxy=get("TELEGRAM_PROXY", ""),
+        telegram_gateway_secret=get("TELEGRAM_GATEWAY_SECRET", ""),
         test_topup=get("TEST_TOPUP", "0") == "1",
     )
     check_ranges(config)

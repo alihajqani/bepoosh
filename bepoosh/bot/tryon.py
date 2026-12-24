@@ -53,8 +53,8 @@ class TryOns(Payments, Sharing):
 
     def wait_minutes(self) -> int:
         """Rough wait for the newest job. AvalAI's request limit is the bottleneck: up to 2 pictures per try-on."""
-        jobs = self.db.running()
-        return math.ceil(2 * jobs / self.cfg.avalai_rpm if self.cfg.avalai_rpm else jobs / (2 * self.cfg.workers))
+        jobs, per_minute = self.db.running(), self.cfg.avalai_rpm * max(1, len(self.cfg.avalai_keys))
+        return math.ceil(2 * jobs / per_minute if per_minute else jobs / (2 * self.cfg.workers))
 
     def refuse(self, user_id: int, reason: str) -> None:
         if reason == "no_credit":

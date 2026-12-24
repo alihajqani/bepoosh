@@ -35,8 +35,10 @@ def never_sent(error: requests.RequestException) -> bool:
 class Messenger:
     """Methods take account ids (see accounts.py); the messenger gets its own plain chat id."""
 
-    def __init__(self, token: str, base: str = "https://tapi.bale.ai", proxy: str = ""):
-        self._proxies = {"http": proxy, "https": proxy} if proxy else None
+    def __init__(self, token: str, base: str = "https://tapi.bale.ai", proxy: str = "", secret: str = ""):
+        """`secret`: when `base` is our own gateway (deploy/telegram-gateway.js) and not the messenger itself."""
+        self._route = {"proxies": {"http": proxy, "https": proxy} if proxy else None,
+                       "headers": {"X-Gateway-Secret": secret} if secret else None}
         self._methods = f"{base}/bot{token}"
         self._files = f"{base}/file/bot{token}"
 
@@ -63,9 +65,9 @@ class Messenger:
             if files:
                 fields = {k: json.dumps(v) if isinstance(v, (dict, list)) else v
                           for k, v in params.items()}
-                response = requests.post(url, data=fields, files=files, timeout=timeout, proxies=self._proxies)
+                response = requests.post(url, data=fields, files=files, timeout=timeout, **self._route)
             else:
-                response = requests.post(url, json=params, timeout=timeout, proxies=self._proxies)
+                response = requests.post(url, json=params, timeout=timeout, **self._route)
         except requests.RequestException as error:
             # "from None": the original message contains the URL, and the URL contains the token.
             raise MessengerError(method, 0, type(error).__name__, unknown=not never_sent(error)) from None
@@ -109,7 +111,7 @@ class Messenger:
     def download(self, file_id: str) -> bytes:
         path = self.call("getFile", file_id=file_id)["file_path"]
         try:
-            with requests.get(f"{self._files}/{path}", stream=True, timeout=60, proxies=self._proxies) as response:
+            with requests.get(f"{self._files}/{path}", stream=True, timeout=60, **self._route) as response:
                 if response.status_code != 200:
                     raise MessengerError("download", response.status_code, "file not available")
                 data = bytearray()

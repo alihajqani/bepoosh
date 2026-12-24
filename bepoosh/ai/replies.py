@@ -103,3 +103,18 @@ def parse_cost(reply: dict) -> Cost:
         return Cost(float(cost["unit"]), round(float(cost["irt"])))
     except (KeyError, TypeError, ValueError):
         return Cost()
+
+
+def parse_credit(balance: dict | None, model: str) -> int | None:
+    """Toman that this model can use, or None if unknown.
+
+    `remaining_irt` leaves gifts out; `total_unit` (USD) has them. A package counts only for the models it names.
+    """
+    try:
+        toman = float(balance["total_unit"]) * float(balance["exchange_rate"])
+        for package in (balance.get("credit_sources") or {}).get("packages") or []:
+            if model in ((package.get("scope_details") or {}).get("api") or []):
+                toman += float(package["remaining_irt"])
+        return round(toman)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None

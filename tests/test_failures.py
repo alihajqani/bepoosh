@@ -201,6 +201,9 @@ def test_image_timeout_is_not_sent_twice_but_the_cheap_check_is():
             self.calls += 1
             raise requests.ReadTimeout()
 
+        def get(self, *a, **kw):
+            raise requests.ConnectionError()
+
     for method, calls in (("try_on", 1), ("check", 2)):
         http = Slow()
         provider = Provider("K", "http://x", "m", "v", session=http)
@@ -213,7 +216,7 @@ def test_image_timeout_is_not_sent_twice_but_the_cheap_check_is():
 
 @pytest.mark.parametrize("name, value", [
     ("PRICE_TOMAN", "0"), ("PRICE_TOMAN", "-5"), ("COMMISSION_PERCENT", "101"), ("COMMISSION_PERCENT", "-1"),
-    ("WORKERS", "0"), ("FREE_TRIALS", "-1"), ("AVALAI_RPM", "-1")])
+    ("WORKERS", "0"), ("FREE_TRIALS", "-1"), ("AVALAI_RPM", "-1"), ("AVALAI_MIN_CREDIT", "-1")])
 def test_impossible_settings_are_refused_by_name(tmp_path, monkeypatch, name, value):
     monkeypatch.setenv(name, value)
     with pytest.raises(ValueError, match=name):

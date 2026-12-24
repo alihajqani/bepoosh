@@ -11,6 +11,7 @@ from bepoosh.messenger import MessengerError
 
 ADMIN = 999
 SEEN, SCRIPT = [], []  # what the local HTTP server received, and what it will answer
+CREDIT = {}  # AvalAI key -> the answer to "how much credit is left"; a missing key gets an error
 
 
 def jpeg(size=(600, 800), color="red") -> bytes:
@@ -96,6 +97,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def do_GET(self):
+        key = self.headers.get("Authorization", "").removeprefix("Bearer ")
+        known = self.path == "/user/v1/credit" and key in CREDIT
+        data = json.dumps(CREDIT[key] if known else {}).encode()
+        self.send_response(200 if known else 403)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def log_message(self, *a):
         pass
 
@@ -103,6 +113,13 @@ class Handler(BaseHTTPRequestHandler):
 def image_reply(raw=b"IMG"):
     url = "data:image/png;base64," + base64.b64encode(raw).decode()
     return {"choices": [{"message": {"images": [{"image_url": {"url": url}}]}}]}
+
+
+def credit(toman, **packages):
+    """AvalAI's answer: gifts are only in `total_unit`, and a package works only for its own models."""
+    return {"remaining_irt": 0.0, "total_unit": toman / 291_000, "exchange_rate": 291_000, "credit_sources": {
+        "packages": [{"remaining_irt": str(left), "allowed_services": ["api"], "scope_details": {"api": [model]}}
+                     for model, left in packages.items()]}}
 
 
 class Stop(BaseException):

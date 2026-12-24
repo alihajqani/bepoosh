@@ -1,0 +1,25 @@
+# /etc/systemd/system/bepoosh.service
+[Unit]
+Description=Bepoosh virtual try-on bot (Bale and Telegram)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bepoosh
+Group=bepoosh
+WorkingDirectory=/opt/bepoosh
+ExecStart=/usr/bin/python3 -u -m bepoosh
+Environment=PYTHONDONTWRITEBYTECODE=1
+Restart=always
+RestartSec=10
+# Measured: 2 try-ons at once need about 270 MB, 4 about 480 MB. Set WORKERS=2 in .env on a small server.
+MemoryMax=500M
+CPUQuota=80%
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/opt/bepoosh/data
+
+[Install]
+WantedBy=multi-user.target

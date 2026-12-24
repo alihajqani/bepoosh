@@ -3,15 +3,14 @@ from __future__ import annotations
 
 import base64
 import logging
-import threading
 import time
-from collections import deque
 from dataclasses import replace
 
 import requests
 
 from . import quality
 from .framing import fit_item
+from .keys import Key, Keys
 from .photos import BadImage, Box, nearest_ratio, prepare
 from .prompts import CHECK_PROMPT, QUALITY_PROMPT, TRY_ON_PROMPT
 from .replies import (Cost, ProviderError, TryOn, Verdict, message_text, parse_cost, parse_image, parse_verdict,
@@ -20,49 +19,42 @@ from .replies import (Cost, ProviderError, TryOn, Verdict, message_text, parse_c
 log = logging.getLogger("bepoosh")
 
 
-class RateLimit:
-    """Sliding window: at most `per_minute` requests in any 60 seconds, shared by all threads."""
-
-    def __init__(self, per_minute: int):
-        self._max, self._times, self._lock = per_minute, deque(), threading.Lock()
-
-    def wait(self) -> None:
-        if self._max <= 0:
-            return
-        while True:
-            with self._lock:
-                now = time.monotonic()
-                while self._times and now - self._times[0] >= 60:
-                    self._times.popleft()
-                if len(self._times) < self._max:
-                    self._times.append(now)
-                    return
-                pause = 60 - (now - self._times[0])
-            time.sleep(max(pause, 0.05))
-
-
 def data_url(jpeg: bytes) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
 
 
+def out_of_credit(response: requests.Response) -> bool:
+    """AvalAI says so with 429, which otherwise means "too many requests, try again"."""
+    return response.status_code == 429 and any(
+        code in response.text for code in ("insufficient_quota", "quota_exceeded"))
+
+
 class Provider:
     def __init__(self, key: str, base: str, image_model: str, vision_model: str,
-                 session: requests.Session | None = None, rpm: int = 0):
-        self._key, self._base = key, base
-        self._limit = RateLimit(rpm)
+                 session: requests.Session | None = None, rpm: int = 0, picture_credit: int = 15_000):
+        """`key`: one AvalAI key, or several separated by commas."""
+        self._base = base
         self.image_model, self.vision_model = image_model, vision_model
         self._http = session or requests.Session()
+        self.keys = Keys(key, base.removesuffix("/v1") + "/user/v1/credit", self._http, rpm, picture_credit)
 
     def _post(self, body: dict, timeout: float, resend_after_timeout: bool = True) -> dict:
-        """One request. The per-minute limit is the image model's; the vision model's own is 30 times higher."""
+        """One request, tried twice. A key that AvalAI refuses was not billed, so the next key does not count as a try.
+
+        The per-minute limit is the image model's; the vision model's own is 30 times higher.
+        """
         last: ProviderError | None = None
-        for attempt in range(2):
-            if body["model"] == self.image_model:
-                self._limit.wait()
+        refused: set[Key] = set()
+        attempt = 0
+        while attempt < 2:
+            try:
+                key = self.keys.pick(body["model"], body["model"] == self.image_model, refused)
+            except ProviderError as error:
+                raise last or error from None
             try:
                 response = self._http.post(
                     f"{self._base}/chat/completions", json=body, timeout=timeout,
-                    headers={"Authorization": f"Bearer {self._key}"})
+                    headers={"Authorization": f"Bearer {key.secret}"})
             except requests.RequestException as error:
                 last = ProviderError("busy", type(error).__name__)
                 if isinstance(error, requests.ReadTimeout) and not resend_after_timeout:
@@ -73,16 +65,20 @@ class Provider:
                         return response.json()
                     except ValueError:
                         raise ProviderError("bad", "reply is not JSON") from None
-                detail = f"HTTP {response.status_code} {response.text[:200]}"
-                if response.status_code in (401, 402, 403):
-                    raise ProviderError("account", detail)
+                detail = f"HTTP {response.status_code} {response.text[:200]}".replace(key.secret, "***")
+                if response.status_code in (401, 402, 403) or out_of_credit(response):
+                    last = ProviderError("account", detail)
+                    self.keys.refused(key, detail)
+                    refused.add(key)
+                    continue
                 if response.status_code == 400 and body.pop("generationConfig", None):
                     log.warning("AvalAI refused the frame shape, sending without it: %s", detail)
                     return self._post(body, timeout, resend_after_timeout)
                 if response.status_code not in (429, 500, 502, 503, 504):
                     raise ProviderError("bad", detail)
                 last = ProviderError("busy", detail)
-            if attempt == 0:
+            attempt += 1
+            if attempt < 2:
                 time.sleep(3)
         raise last  # type: ignore[misc]
 

@@ -6,7 +6,7 @@ import pytest
 from bepoosh.bot import Bot
 from bepoosh.config import Config
 from bepoosh.db import DB
-from helpers import SCRIPT, SEEN, FakeAI, FakeMessenger, Handler, jpeg
+from helpers import CREDIT, SCRIPT, SEEN, FakeAI, FakeMessenger, Handler, jpeg
 
 
 @pytest.fixture(autouse=True)
@@ -46,4 +46,4 @@ def server():
 
 @pytest.fixture(autouse=True)
 def reset():
-    SEEN.clear(); SCRIPT.clear()
+    SEEN.clear(); SCRIPT.clear(); CREDIT.clear()

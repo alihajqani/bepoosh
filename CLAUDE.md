@@ -15,7 +15,8 @@ pay real money here, on phones, in Persian. Setup, flow, prices and what is stil
   parts it calls; `bot/bot.py` joins them and decides which part answers. Put new work in its topic's file.
 - `db/`: the only place that touches SQL, joined the same way in `db/__init__.py`. A new column goes in
   `ADDED_COLUMNS` in `db/schema.py` (existing databases are upgraded on start), not in `SCHEMA`.
-- `ai/`: the picture. `fitting.py` runs one try-on; `provider.py` is its only file that touches the network.
+- `ai/`: the picture. `fitting.py` runs one try-on; `provider.py` and `keys.py` (AvalAI keys and their credit) are
+  its only files that touch the network.
 - `messenger/`: `client.py` talks to Bale and Telegram; `hub.py` is what the bots share: links, alerts, sending to
   the other messenger.
 - `texts.py` is the only place with Persian text for users. Keep dependencies to `requests` and `Pillow`.

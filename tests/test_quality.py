@@ -269,14 +269,12 @@ def test_try_on_still_works_if_the_frame_shape_is_refused(server):
 
 
 def test_only_pictures_wait_for_the_picture_limit(server, monkeypatch):
-    waits = []
     provider = Provider("K", server, "m", "v", rpm=5)
-    monkeypatch.setattr(provider._limit, "wait", lambda: waits.append(1))
     SCRIPT.extend([(200, reply('{"person":"ok","garment":"ok"}')), (200, image_reply()), (200, reply(SAME))])
     provider.check(jpeg(), jpeg())
     provider.try_on(jpeg(), jpeg())
     provider.flaws(scene(), scene(colour="maroon"), jpeg())
-    assert len(waits) == 1
+    assert len(provider.keys.all[0].limit.times) == 1
 
 
 # ---- the job -----------------------------------------------------------------------------

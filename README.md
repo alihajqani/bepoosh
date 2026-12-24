@@ -14,6 +14,20 @@ Python 3.10+, only `requests` and `Pillow`. No local models, no GPU: every AI ca
    AvalAI's own `estimated_cost` (USD and toman) of every request is stored per job, so `/stats` shows real cost against income.
 4. Pay as you go: `/wallet` shows the balance and top-up buttons (`TOPUPS`), paid with Bale Wallet (`sendInvoice`, amounts in rial = toman x 10).
 
+## A server that cannot reach Telegram
+
+`api.telegram.org` does not answer from servers in Iran, but Cloudflare does. `deploy/telegram-gateway.js` is a Cloudflare Worker that passes on only the calls this bot makes, only with a secret, and never caches a photo. Bale and AvalAI are reached directly.
+
+1. Cloudflare > Workers > create a Worker, paste the file, deploy. Keep Workers Logs off: the address of a request contains the bot's token.
+2. Its settings: a **Secret** `GATEWAY_SECRET` (`openssl rand -hex 24`) and a custom domain, because `workers.dev` may be blocked.
+3. In `.env`: `TELEGRAM_API_BASE=https://that-domain` and `TELEGRAM_GATEWAY_SECRET`. `deploy/bepoosh.service` is the systemd unit.
+
+## Several AvalAI keys
+
+`AVALAI_API_KEY=key1,key2`. The keys take turns, each with its own `AVALAI_RPM`. Before a picture the bot asks AvalAI for the credit of the key (`GET /user/v1/credit`, free) and passes over one with less than `AVALAI_MIN_CREDIT`. If AvalAI refuses a key anyway, it rests for 10 minutes and the next one is asked; the admin is told once. Personal keys only (`aa-...`): a project key cannot see its balance and is used until it is refused.
+
+Gifts are not in AvalAI's `remaining_irt`, only in `total_unit`; a package counts only for the models it names.
+
 ## Bad results
 
 - Under every result: "the result was not good". The bot then asks whether the team may see the three photos, to improve the bot. Nothing is shown before the customer agrees.
@@ -102,6 +116,7 @@ Known weak spots: a shirt that was tucked in is sometimes shown hanging out, and
 - That AvalAI accepts `generationConfig.imageConfig.aspectRatio` for this model (if it answers 400, the bot sends the request without it).
 - Bale: `reply_markup` in multipart and the wallet's real fee. An invoice, its checkout and the top-up worked live with the test token on 2026-12-24. Bale refuses test invoices to anyone but the bot's owner (403); `TEST_TOPUP=1` gives everyone free top-ups instead. The docs state no minimum or maximum invoice amount.
 - Bad results: sending a photo to the admin and deleting it at once worked live in Bale on 2026-12-24. Deleting after 23 hours, and in Telegram, is from the docs only.
+- The Telegram gateway: tested in Node with a pretend Telegram, not on Cloudflare. Several real AvalAI keys: only one was at hand.
 - Telegram: only tested against a local fake server. Check that the server can reach `api.telegram.org`.
 - Telegram's rules say digital services sold in a bot must be paid in Telegram Stars. Whether the button to Bale is acceptable to them is not known.
 - Phone numbers are given to new people after some time. The new owner of a number would open the old owner's wallet; the old accounts get a message, nothing else prevents it.
@@ -134,6 +149,7 @@ bepoosh/
   ai/              making the picture
     fitting.py       one try-on: check, make, compare, once more
     provider.py      AvalAI client
+    keys.py          which AvalAI key is next, and its credit
     prompts.py       what the models are asked
     replies.py       reading their answers
     photos.py        cleaning the customer's files
@@ -145,5 +161,5 @@ bepoosh/
     wallets.py, jobs.py, payments.py, shops.py, samples.py, reports.py
   messenger/       client.py for Bale and Telegram, hub.py for what both bots share
 tests/             helpers.py: pretend messenger and AI
-deploy/            daily database backup
+deploy/            systemd units, daily database backup, the Cloudflare Worker for Telegram
 ```

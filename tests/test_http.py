@@ -7,7 +7,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 
 from bepoosh.accounts import TELEGRAM, account_id
-from bepoosh.ai.provider import Provider, RateLimit
+from bepoosh.ai.keys import RateLimit
+from bepoosh.ai.provider import Provider
 from bepoosh.ai.replies import Cost, ProviderError
 from bepoosh.messenger import Messenger, MessengerError
 from helpers import SCRIPT, SEEN, image_reply, jpeg
@@ -79,14 +80,14 @@ def test_cost_comes_back_with_the_image_and_the_check(server):
 
 def test_rate_limit_spaces_requests_in_a_window(monkeypatch):
     now = [1000.0]
-    slept = []
     monkeypatch.setattr("time.monotonic", lambda: now[0])
-    monkeypatch.setattr("time.sleep", lambda s: (slept.append(s), now.__setitem__(0, now[0] + s)))
     limit = RateLimit(2)
-    for _ in range(3):
-        limit.wait()
-    assert len(slept) == 1 and 59 <= slept[0] <= 60  # the third call waited for the window to pass
-    RateLimit(0).wait()  # 0 = no limit, returns at once
+    assert limit.take() == limit.take() == 0
+    now[0] += 1
+    assert limit.pause() == limit.take() == 59  # the third has to wait for the window to pass
+    now[0] += 59
+    assert limit.take() == 0
+    assert RateLimit(0).take() == 0  # 0 = no limit
 
 
 def test_telegram_accounts_are_sent_with_the_plain_chat_id(server):
