@@ -79,6 +79,8 @@ class Bot(Polling, Signup, TryOns, Shops, AdminPanel):
             return self.api.send(user_id, texts.PERSON_RESET, markup=self.keyboard(user_id))
         if command == "/delete":
             self.db.set_person(user_id, None)
+            self.db.forget_samples(user_id)
+            self.pool.submit(self.remove_shown)
             return self.api.send(user_id, texts.DELETED, markup=self.keyboard(user_id))
         file_id = self._photo_id(msg)
         if file_id:
@@ -110,6 +112,8 @@ class Bot(Polling, Signup, TryOns, Shops, AdminPanel):
         elif data == "newme":
             self.db.set_person(user_id, None)
             self.api.send(user_id, texts.PERSON_RESET)
+        elif data.startswith(("bad:", "share:", "noshare:")):
+            self.sharing_button(user_id, data)
         elif data == "wallet":
             self.show_wallet(user_id)
         elif data.startswith("plan:"):

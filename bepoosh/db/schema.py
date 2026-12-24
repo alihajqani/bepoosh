@@ -34,6 +34,12 @@ CREATE TABLE IF NOT EXISTS payouts(
 CREATE TABLE IF NOT EXISTS grants(
   id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, free INTEGER NOT NULL,
   toman INTEGER NOT NULL, created_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS samples(
+  job_id INTEGER PRIMARY KEY, account INTEGER NOT NULL, person_file TEXT NOT NULL, garment_file TEXT NOT NULL,
+  result_file TEXT NOT NULL, created_at REAL NOT NULL, agreed_at REAL, shown_at REAL);
+CREATE TABLE IF NOT EXISTS shown(
+  chat INTEGER NOT NULL, message_id INTEGER NOT NULL, job_id INTEGER NOT NULL, account INTEGER NOT NULL,
+  sent_at REAL NOT NULL, delete_at REAL NOT NULL, PRIMARY KEY(chat, message_id));
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
@@ -44,5 +50,6 @@ ADDED_COLUMNS = {
              "account INTEGER"),
     "shops": ("channel INTEGER", "claim TEXT"),
     "orders": ("shop TEXT", "tries INTEGER NOT NULL DEFAULT 0"),
+    "grants": ("job INTEGER",),  # the try-on whose photos were shared; empty = given by the admin
     "payments": ("ref TEXT", "commission INTEGER NOT NULL DEFAULT 0"),
 }

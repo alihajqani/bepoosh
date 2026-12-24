@@ -28,6 +28,7 @@ class Config:
     free_trials: int = 1
     daily_free_limit: int = 50
     daily_user_attempts: int = 30
+    share_reward: int = 5_000  # toman for letting the team see a bad result, once a day per phone number
     workers: int = 4
     db_path: str = "data/bepoosh.sqlite3"
     bale_base: str = "https://tapi.bale.ai"
@@ -83,7 +84,7 @@ def check_ranges(config: Config) -> None:
     """Stop at start on a value that would give try-ons away, pay shops more than they bring, or crash later."""
     at_least = {"PRICE_TOMAN": 1, "WORKERS": 1, "COMMISSION_PERCENT": 0, "COMMISSION_DAYS": 0, "PAYOUT_MIN": 0,
                 "SHOP_USER_LIMIT": 0, "AVALAI_RPM": 0, "FREE_TRIALS": 0, "DAILY_FREE_LIMIT": 0,
-                "DAILY_USER_ATTEMPTS": 0}
+                "DAILY_USER_ATTEMPTS": 0, "SHARE_REWARD": 0}
     for name, low in at_least.items():
         if getattr(config, name.lower()) < low:
             raise ValueError(f"{name}: must be {low} or more")
@@ -115,6 +116,7 @@ def load(env_file: str = ".env") -> Config:
         free_trials=int(get("FREE_TRIALS", "1")),
         daily_free_limit=int(get("DAILY_FREE_LIMIT", "50")),
         daily_user_attempts=int(get("DAILY_USER_ATTEMPTS", "30")),
+        share_reward=int(get("SHARE_REWARD", str(Config.share_reward))),
         workers=int(get("WORKERS", "4")),
         db_path=get("DB_PATH", Config.db_path),
         bale_base=get("BALE_API_BASE", Config.bale_base).rstrip("/"),

@@ -8,11 +8,12 @@ import time
 from .. import texts
 from ..accounts import platform_of
 from .payments import Payments
+from .sharing import Sharing
 
 log = logging.getLogger("bepoosh")
 
 
-class Polling(Payments):
+class Polling(Payments, Sharing):
     def handle(self, update: dict) -> None:
         raise NotImplementedError  # Bot decides what an update means
 
@@ -95,6 +96,7 @@ class Polling(Payments):
             self.alert(f"ledger:{sorted(unbalanced)}",
                        f"wallet does not match its payments, grants and charges for users {sorted(unbalanced)}")
         self._unbalanced = unbalanced
+        self.sharing_housekeeping()
 
 
 def run_all(bots: list[Polling]) -> None:

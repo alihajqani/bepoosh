@@ -62,7 +62,9 @@ Business rules (price, commission, refunds, limits, what is kept about a user) a
 ## Data and secrets
 
 - Never print, copy or commit `.env`, `data/`, `results/` or `test_images/`: keys, phone numbers, photos of people.
-- Photos are never written to disk or logs by the bot; only Bale's file id is kept, for 24 hours.
+- Photos are never written to disk or logs by the bot; only file ids are kept, for 24 hours.
+- The team sees a customer's photos only after the customer agrees (`bot/sharing.py`), in the admin's chat, for a day.
+  Never widen this (longer, more people, a folder on the server) without the owner's decision and a new consent text.
 
 ## Notes
 

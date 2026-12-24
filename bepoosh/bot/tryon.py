@@ -11,6 +11,7 @@ from ..ai.replies import ProviderError, Verdict
 from ..messenger import MessengerError
 from .menu import button
 from .payments import Payments
+from .sharing import Sharing
 
 log = logging.getLogger("bepoosh")
 IMAGE_MIMES = {"image/jpeg", "image/png", "image/webp"}
@@ -24,7 +25,7 @@ class Unusable(Exception):
         self.notice = notice
 
 
-class TryOns(Payments):
+class TryOns(Payments, Sharing):
     @staticmethod
     def _photo_id(msg: dict) -> str | None:
         if msg.get("photo"):
@@ -69,12 +70,14 @@ class TryOns(Payments):
         try:
             verdict = fitting.check(*self.load_photos(user_id, person_file, garment_file))
             if verdict.ok:
-                self.api.send_photo(user_id, fitting.make(), None)
+                sent = self.api.send_photo(user_id, fitting.make(), None)
                 status = "done"
                 if self.db.finish(job_id, "done", "", fitting.cost.usd, fitting.cost.toman):
                     notice = self.receipt(job_id, user_id)
                     buttons = [[button(texts.BTN_NEW_PERSON, "newme")]]
                     self.watch_costs(fitting)
+                    buttons = self.bad_result_button(job_id, user_id, person_file, garment_file,
+                                                     self._photo_id(sent or {})) + buttons
             else:
                 status, reason = "rejected", f"{verdict.person}/{verdict.garment}"
                 notice = self.rejection(user_id, person_file, verdict)

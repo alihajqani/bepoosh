@@ -99,9 +99,11 @@ class Messenger:
     def invoice(self, **params: Any) -> Any:
         return self.call("sendInvoice", repeat_unknown=False, **params)
 
-    def send_photo(self, chat_id: int, photo: bytes, caption: str | None, buttons: list | None = None) -> Any:
+    def send_photo(self, chat_id: int, photo: bytes, caption: str | None, buttons: list | None = None,
+                   once: bool = False) -> Any:
+        """`once`: rather fail than arrive twice when only the answer was lost."""
         return self.call("sendPhoto", files={"photo": ("result.jpg", photo, "image/jpeg")},
-                         timeout=90, retries=2, chat_id=chat_id, caption=caption,
+                         timeout=90, retries=2, repeat_unknown=not once, chat_id=chat_id, caption=caption,
                          reply_markup={"inline_keyboard": buttons} if buttons else None)
 
     def download(self, file_id: str) -> bytes:

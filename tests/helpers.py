@@ -29,10 +29,13 @@ class FakeMessenger:
         self.sent.append((chat_id, text, buttons))
         self.markups.append((chat_id, markup))
 
-    def send_photo(self, chat_id, photo, caption, buttons=None):
+    def send_photo(self, chat_id, photo, caption, buttons=None, once=False):
         if self.photo_error:
             raise self.photo_error
         self.photos.append((chat_id, photo))
+        file_id = f"sent{len(self.photos)}"
+        self.files[file_id] = photo
+        return {"message_id": len(self.photos), "photo": [{"file_id": file_id, "width": 900, "height": 1200}]}
 
     def call(self, method, **params):
         self.calls.append((method, params))
@@ -44,6 +47,9 @@ class FakeMessenger:
         if file_id not in self.files:
             raise MessengerError("download", 404, "gone")
         return self.files[file_id]
+
+    def deleted(self):
+        return [(p["chat_id"], p["message_id"]) for method, p in self.calls if method == "deleteMessage"]
 
     def texts(self, chat_id=None):
         return [t for c, t, _ in self.sent if chat_id in (None, c)]

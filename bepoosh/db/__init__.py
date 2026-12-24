@@ -9,9 +9,10 @@ Money is kept in toman as integers; Bale invoices use rial (x10), converted only
 from .jobs import Jobs
 from .payments import Payments
 from .reports import Reports
+from .samples import Samples
 
 
-class DB(Jobs, Payments, Reports):
+class DB(Jobs, Payments, Reports, Samples):
     """The whole store. Each parent holds one topic; `base.Base` holds the connection they share."""
 
 

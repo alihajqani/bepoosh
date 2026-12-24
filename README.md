@@ -14,6 +14,13 @@ Python 3.10+, only `requests` and `Pillow`. No local models, no GPU: every AI ca
    AvalAI's own `estimated_cost` (USD and toman) of every request is stored per job, so `/stats` shows real cost against income.
 4. Pay as you go: `/wallet` shows the balance and top-up buttons (`TOPUPS`), paid with Bale Wallet (`sendInvoice`, amounts in rial = toman x 10).
 
+## Bad results
+
+- Under every result: "the result was not good". The bot then asks whether the team may see the three photos, to improve the bot. Nothing is shown before the customer agrees.
+- They go to the first admin's chat (Bale if `ADMIN_ID` is set) and the bot deletes them within a day. No photo is kept on the server, only file ids, for 24 hours. "No" or "delete my photo" takes them back at once.
+- Reward: `SHARE_REWARD` toman, only for a try-on paid from the wallet, once a day per phone number. It is a row in `grants` with its `job`. When it is not due, the question does not promise it.
+- If the bot is down for more than a day, or a photo cannot be deleted, the admin is asked to delete it by hand: both messengers refuse to delete a message older than 48 hours.
+
 ## Bale and Telegram together
 
 - One process runs both (`TELEGRAM_TOKEN` empty = Bale only). Never start a second copy on the same database: at start it refunds the running jobs of the first.
@@ -94,6 +101,7 @@ Known weak spots: a shirt that was tucked in is sometimes shown hanging out, and
 - The box around the customer that the vision model reports: right on two photos of one standing man. A wrong box means a wrong view (see `body at` in the log).
 - That AvalAI accepts `generationConfig.imageConfig.aspectRatio` for this model (if it answers 400, the bot sends the request without it).
 - Bale: `reply_markup` in multipart and the wallet's real fee. An invoice, its checkout and the top-up worked live with the test token on 2026-12-24. Bale refuses test invoices to anyone but the bot's owner (403); `TEST_TOPUP=1` gives everyone free top-ups instead. The docs state no minimum or maximum invoice amount.
+- Bad results: sending a photo to the admin and deleting it at once worked live in Bale on 2026-12-24. Deleting after 23 hours, and in Telegram, is from the docs only.
 - Telegram: only tested against a local fake server. Check that the server can reach `api.telegram.org`.
 - Telegram's rules say digital services sold in a bot must be paid in Telegram Stars. Whether the button to Bale is acceptable to them is not known.
 - Phone numbers are given to new people after some time. The new owner of a number would open the old owner's wallet; the old accounts get a message, nothing else prevents it.
@@ -119,6 +127,7 @@ bepoosh/
     signup.py        terms and phone number
     menu.py          buttons
     tryon.py         a photo arrives, the job, the refund
+    sharing.py       a bad result: permission, reward, showing the admin, deleting after a day
     payments.py      wallet page, invoices, money that arrives
     shops.py         shop links and the shop owner's page
     admin.py         the admin's panel and commands
@@ -133,7 +142,7 @@ bepoosh/
   db/              SQLite (no photos)
     schema.py        tables
     base.py          connection, transactions
-    wallets.py, jobs.py, payments.py, shops.py, reports.py
+    wallets.py, jobs.py, payments.py, shops.py, samples.py, reports.py
   messenger/       client.py for Bale and Telegram, hub.py for what both bots share
 tests/             helpers.py: pretend messenger and AI
 deploy/            daily database backup
