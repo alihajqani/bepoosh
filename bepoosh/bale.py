@@ -2,21 +2,34 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from typing import Any
 
 import requests
+from urllib3 import exceptions as net
 
 from .accounts import raw_id
 
+log = logging.getLogger("bepoosh")
 MAX_DOWNLOAD = 10 * 1024 * 1024
 
 
 class BaleError(Exception):
-    def __init__(self, method: str, code: int, description: str, retry_after: int | None = None):
+    """`unknown`: the request may have been carried out, only the answer was lost."""
+
+    def __init__(self, method: str, code: int, description: str, retry_after: int | None = None,
+                 unknown: bool = False):
         super().__init__(f"{method}: {code} {description}")
         self.code = code
         self.retry_after = retry_after
+        self.unknown = unknown
+
+
+def never_sent(error: requests.RequestException) -> bool:
+    """True if the connection itself failed, so the messenger cannot have seen the request."""
+    reason = getattr(error.args[0] if error.args else None, "reason", None)
+    return isinstance(reason, (net.NewConnectionError, net.ConnectTimeoutError, net.ProxyError, net.SSLError))
 
 
 class Bale:
@@ -28,7 +41,8 @@ class Bale:
         self._files = f"{base}/file/bot{token}"
 
     def call(self, method: str, files: dict | None = None, timeout: float = 30,
-             retries: int = 1, **params: Any) -> Any:
+             retries: int = 1, repeat_unknown: bool = True, **params: Any) -> Any:
+        """`repeat_unknown=False` for what must not arrive twice when only the answer was lost."""
         params = {k: v for k, v in params.items() if v is not None}
         if "chat_id" in params:
             params["chat_id"] = raw_id(params["chat_id"])
@@ -38,6 +52,8 @@ class Bale:
             except BaleError as error:
                 # Retry only when the server is busy or unreachable, never on a refused request.
                 if attempt == retries or error.code not in (0, 429, 500, 502, 503, 504):
+                    raise
+                if error.unknown and not repeat_unknown:
                     raise
                 time.sleep(min(error.retry_after or 2, 30))
 
@@ -52,7 +68,7 @@ class Bale:
                 response = requests.post(url, json=params, timeout=timeout, proxies=self._proxies)
         except requests.RequestException as error:
             # "from None": the original message contains the URL, and the URL contains the token.
-            raise BaleError(method, 0, type(error).__name__) from None
+            raise BaleError(method, 0, type(error).__name__, unknown=not never_sent(error)) from None
         try:
             body = response.json()
         except ValueError:
@@ -72,8 +88,16 @@ class Bale:
 
     def send(self, chat_id: int, text: str, buttons: list | None = None, markup: dict | None = None) -> Any:
         """`buttons` = inline keyboard rows; `markup` = any other reply_markup (phone button, keyboard removal)."""
-        return self.call("sendMessage", chat_id=chat_id, text=text,
-                         reply_markup=markup or ({"inline_keyboard": buttons} if buttons else None))
+        try:
+            return self.call("sendMessage", repeat_unknown=False, chat_id=chat_id, text=text,
+                             reply_markup=markup or ({"inline_keyboard": buttons} if buttons else None))
+        except BaleError as error:
+            if not error.unknown:
+                raise
+            log.warning("message to %s probably arrived, its answer was lost", chat_id)
+
+    def invoice(self, **params: Any) -> Any:
+        return self.call("sendInvoice", repeat_unknown=False, **params)
 
     def send_photo(self, chat_id: int, photo: bytes, caption: str | None, buttons: list | None = None) -> Any:
         return self.call("sendPhoto", files={"photo": ("result.jpg", photo, "image/jpeg")},

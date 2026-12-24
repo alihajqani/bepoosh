@@ -38,6 +38,9 @@ class FakeBale:
     def call(self, method, **params):
         self.calls.append((method, params))
 
+    def invoice(self, **params):
+        return self.call("sendInvoice", **params)
+
     def download(self, file_id):
         if file_id not in self.files:
             raise BaleError("download", 404, "gone")
@@ -52,6 +55,9 @@ class FakeAI:
         self.verdict, self.error = Verdict(cost=Cost(0.0006, 190)), None
         self.result = TryOn(b"RESULT", Cost(0.0347, 10_084))
         self.checked = 0
+        self.made = 0
+        self.flaw_list = []  # what the quality check finds in each picture; empty = all good
+        self.flaw_cost = Cost()
 
     def check(self, person, garment):
         self.checked += 1
@@ -59,10 +65,23 @@ class FakeAI:
             raise self.error
         return self.verdict
 
-    def try_on(self, person, garment):
+    def try_on(self, person, garment, body_width=None, item=None):
+        self.asked_width, self.asked_item = body_width, item
         if self.error:
             raise self.error
+        self.made += 1
         return self.result
+
+    def flaws(self, person, picture, garment, body_width=None):
+        self.compared_with = garment
+        return (self.flaw_list.pop(0) if self.flaw_list else []), self.flaw_cost
+
+
+@pytest.fixture(autouse=True)
+def no_proxy_from_this_computer(monkeypatch):
+    """A VPN proxy in the shell would otherwise stand between the tests and their local servers."""
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
 
 
 @pytest.fixture

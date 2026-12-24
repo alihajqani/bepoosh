@@ -1,5 +1,6 @@
 """What is left, what the person sees and what they can do next when something goes wrong halfway."""
 import sqlite3
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
@@ -13,6 +14,7 @@ from bepoosh.config import load
 from conftest import jpeg, msg
 from test_bot import consent, top_up, try_on
 from test_db import paid, ready, reserve
+from test_menu import press
 
 ADMIN = 999
 
@@ -121,6 +123,32 @@ def test_a_failed_tap_is_answered(env):
     assert bale.texts(1)[-1] == texts.ERROR
 
 
+def test_invoice_with_unknown_outcome_is_not_called_a_failure(env):
+    bot, bale, ai, db = env
+    consent(bot)
+    bale.call = fail(99, BaleError("sendInvoice", 0, "ReadTimeout", unknown=True), bale.call)
+    run_batches(bot, [{"update_id": 1, "callback_query": {"id": "q", "from": {"id": 1}, "data": "topup:0"}}])
+    assert bale.texts(1)[-1] == texts.INVOICE_UNSURE
+
+
+def test_waiting_payments_are_answered_before_everything_else(env):
+    bot, bale, ai, db = env
+    order, handle = [], bot.handle
+    bot.handle = lambda update: (order.append((update["update_id"], db.offset())), handle(update))
+    checkout = {"id": "x", "from": {"id": 1}, "invoice_payload": "p", "total_amount": 1}
+    run_batches(bot, [{"update_id": 1, "message": msg(1, "/id")}, {"update_id": 2, "message": msg(1, "/id")},
+                      {"update_id": 3, "pre_checkout_query": checkout}])
+    assert [i for i, _ in order] == [3, 1, 2]  # Bale cancels a payment that waits 10 seconds
+    assert order[1][1] is None and db.offset() == 4  # the skipped messages are not marked as done early
+
+
+def test_checkout_answer_does_not_outlive_the_ten_seconds(env):
+    bot, bale, ai, db = env
+    bot.on_pre_checkout({"id": "x", "from": {"id": 1}, "invoice_payload": "p", "total_amount": 1})
+    params = bale.calls[-1][1]
+    assert (params["retries"] + 1) * params["timeout"] + 2 * params["retries"] <= 10
+
+
 def test_a_failed_update_in_a_group_stays_silent(env):
     bot, bale, ai, db = env
     bot.handle = fail(99, RuntimeError("x"), bot.handle)
@@ -220,7 +248,7 @@ def test_provider_account_problem_does_not_ask_the_user_to_retry_in_moments(env)
 
 
 def test_waiting_time_is_honest_when_others_are_ahead(env):
-    bot, bale, ai, db = env  # AVALAI_RPM is 5 and a try-on takes 2 requests
+    bot, bale, ai, db = env  # AVALAI_RPM is 5 and a try-on makes up to 2 pictures
     consent(bot)
     try_on(bot)
     assert texts.WORKING in bale.texts(1)
@@ -253,3 +281,41 @@ def test_daily_limits_start_again_at_midnight_in_tehran(db, monkeypatch):
     clock[0] += 10 * 60  # 00:05, the next day there, as the message promised
     assert db.stats()["done_today"] == 0
     assert reserve(db, 1, attempts=1)[0]
+
+
+# ---- trial top-ups: Bale lets only the bot's owner pay with a test token ----------------
+def trial(env):
+    bot, bale, _, db = env
+    bot.cfg = replace(bot.cfg, test_topup=True)
+    consent(bot, 5)
+    bale.sent.clear()
+    return bot, bale, db
+
+
+def test_trial_topup_fills_the_wallet_without_an_invoice_and_says_so(env):
+    bot, bale, db = trial(env)
+    press(bot, 5, "topup:0")
+    assert db.user(5)["balance"] == 50_000 and not db.unbalanced()
+    assert not [m for m, _ in bale.calls if m == "sendInvoice"]
+    assert len(bale.texts(5)) == 1 and texts.TEST_PAYMENT in bale.texts(5)[0]
+    assert "پرداخت شما انجام شد" not in bale.texts(5)[0]  # nobody paid
+
+
+def test_trial_plan_works_for_a_shop_owner_too(env):
+    bot, bale, db = trial(env)
+    db.add_shop("mezon", 5, "Mezon")
+    press(bot, 5, "plan:0:mezon")
+    assert db.shop("mezon")["quota"] == bot.cfg.shop_plans[0][0]
+    assert texts.TEST_PAYMENT in bale.texts(5)[-1]
+
+
+@pytest.mark.parametrize("token", ["", "real-token"])
+def test_trial_topup_cannot_be_on_with_a_real_wallet(tmp_path, monkeypatch, token):
+    monkeypatch.delenv("BALE_WALLET_TOKEN", raising=False)
+    monkeypatch.delenv("TEST_TOPUP", raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"BALE_WALLET_TOKEN={token}\nTEST_TOPUP=1\n")
+    with pytest.raises(ValueError, match="TEST_TOPUP"):
+        load(str(env_file))
+    env_file.write_text("BALE_WALLET_TOKEN=WALLET-TEST-1\nTEST_TOPUP=1\n")
+    assert load(str(env_file)).test_topup

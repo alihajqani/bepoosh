@@ -31,9 +31,12 @@ def try_files(person: str, garment: str, out: str) -> int:
         print("check:", verdict)
         if not verdict.ok:
             return 1
-        result = ai.try_on(p, g)
-        Path(out).write_bytes(result.image)
-        print(f"cost: check {verdict.cost.toman} toman, try-on {result.cost.toman} toman (AvalAI estimate)")
+        view = images.View(p, verdict.body)
+        result = ai.try_on(view.photo, g, view.body_width, verdict.item)
+        Path(out).write_bytes(view.put_back(result.image))
+        found, extra = ai.flaws(view.photo, result.image, g, view.body_width)
+        print("quality:", ", ".join(found) or "nothing wrong found")
+        print(f"cost: check {verdict.cost.toman} toman, try-on {result.cost.toman} toman, quality {extra.toman} toman (AvalAI estimate)")
     except ProviderError as error:
         print("provider error:", error)
         return 1

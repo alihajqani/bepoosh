@@ -70,10 +70,7 @@ class ShopCommands:
             return
         tries, toman = self.cfg.shop_plans[int(index)]
         payload, rial = self.db.new_order(user_id, toman, code, tries)
-        self.bale.call("sendInvoice", chat_id=user_id, title=texts.PLAN_TITLE,
-                       description=texts.plan_description(tries, shop["name"]), payload=payload,
-                       provider_token=self.cfg.wallet_token,
-                       prices=[{"label": texts.PLAN_TITLE, "amount": rial}])
+        self.ask_payment(user_id, texts.PLAN_TITLE, texts.plan_description(tries, shop["name"]), payload, rial)
 
     def plan_paid(self, user_id: int, order) -> None:
-        self.bale.send(user_id, texts.plan_paid(order["tries"]))
+        self.bale.send(user_id, texts.plan_paid(order["tries"], self.cfg.test_topup))

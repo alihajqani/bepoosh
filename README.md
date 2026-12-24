@@ -55,10 +55,32 @@ python3 -m bepoosh                          # start the bot (long polling)
 | `gemini-2.5-flash-image` | 0.04, but one AvalAI page says it shut down on 2026-10-02: check before use |
 
 Measured on 2026-12-15 with the default model: AvalAI's `estimated_cost` was 0.03468 USD = 10,084 toman for a try-on (rate 290,750 toman/USD) and 0.00061 USD = 177 toman for the safety check.
-Plus the vision check (a fraction of a cent). Image models need AvalAI **Tier 1**, which the docs say is reached by verifying a phone number.
-AvalAI answered with `x-ratelimit-limit-requests: 5` and 100,000 tokens per minute for this account, so `AVALAI_RPM=5` makes the bot queue requests itself (about 2 try-ons per minute). Ask AvalAI or move up a tier before real traffic.
+Image models need AvalAI **Tier 1**, which the docs say is reached by verifying a phone number.
+AvalAI answered with `x-ratelimit-limit-requests: 5` and 100,000 tokens per minute for this account, so `AVALAI_RPM=5` makes the bot queue the image requests itself (5 pictures per minute). The catalogue gives the vision model its own limit (150), so its checks do not wait. Ask AvalAI or move up a tier before real traffic.
 Guards against runaway cost: 1 running job per user, `DAILY_USER_ATTEMPTS` per user per day, `DAILY_FREE_LIMIT` free tries per day for everyone. A day starts at midnight in Tehran.
 An image request that times out is not sent again: AvalAI may already have made and billed it.
+
+## Is it still the same person?
+
+The model sometimes makes the body wider, moves the hands or crops the photo, whatever the prompt says. The main cause was size: a shop photo fills its frame, and the model enlarged the body to meet it. So (`images.View`, `images.fit_item`):
+
+- The model gets only the part of the photo around the person, enlarged; the finished part is put back into the photo behind a soft edge.
+- The item is cut out of its photo (the safety check says where it is) and put on a large white frame of the same shape, as wide as the body. The frame is 2560 high because a small item came back with a blurred fabric and the collar of the old jacket.
+- The finished photo is enlarged to the detail of the new picture, up to 2560.
+
+Good bodies on 2026-12-24, one person and one shirt: 1 of 4 with neither, 1 of 3 with only the first, 3 of 3 with only the second but brighter colours, 3 of 3 with both and the right colours.
+The whole path on two photos of one person with a short-sleeved shirt, a T-shirt and a coat: 6 good bodies of 6, about 10,500 toman each. Two small faults got past the check: held sunglasses lost their lenses, and a closed coat came out open.
+
+Still, each picture is checked before it is sent:
+
+1. Free, on this computer (`images.flaws`): the frame shape, and whether the changed area is more than 1.1 x as wide as the body in the customer's photo.
+2. The vision model (about 280 toman): pose, held objects, face, framing, new bare skin, and whether the item looks like its shop photo. It did not notice a wider body in tests, which is why step 1 exists.
+
+A picture with any fault is made once more. If a picture without a serious fault (body, face, framing, new bare skin) exists after that, the latest such one is sent and charged, small faults (pose, held objects, look of the item) or not. Otherwise nothing is sent, the money goes back, and AvalAI's bill for both (about 20,000 toman) is ours. The log says why each one was refused.
+
+The 1.1 limit was chosen after seeing 11 pictures of two people in one shirt: good ones reached 1.07 x, bad ones started at 1.13 x. The gap is small, so watch the log.
+The vision step, on 6 pictures: it caught a shirt opened over a bare chest, let a wrongly opened coat pass, and refused one good picture for its pose.
+Known weak spots: a shirt that was tucked in is sometimes shown hanging out, and clothes much wider than the body would be cut at the edge of the view.
 
 ## Alerts to the admin
 
@@ -68,14 +90,19 @@ An image request that times out is not sent again: AvalAI may already have made 
 
 ## NOT verified yet (needs your keys, I could not run these)
 
-- A real try-on from AvalAI: the request follows the docs' OpenAI-compatible format, but only a local fake server was tested. Run `python -m bepoosh try` first and look at 10 real photo pairs before selling anything.
-- Bale: `sendInvoice` with a JSON `prices` array, `reply_markup` in multipart, `PreCheckoutQuery`, and the wallet's real fee. Test with `BALE_WALLET_TOKEN=WALLET-TEST-1111111111111111`. The docs state no minimum or maximum invoice amount.
-- **Test before going live:** that Bale fills `contact.user_id` when the phone button is pressed. Its docs call the field optional, and without it nobody can register in Bale (the admin gets an alert that says so).
+- Other people, sitting or side-on poses, trousers, skirts, shoes and bags. Very wide clothes (an abaya) may be refused by mistake: look for `not good enough` in the log.
+- The box around the customer that the vision model reports: right on two photos of one standing man. A wrong box means a wrong view (see `body at` in the log).
+- That AvalAI accepts `generationConfig.imageConfig.aspectRatio` for this model (if it answers 400, the bot sends the request without it).
+- Bale: `reply_markup` in multipart and the wallet's real fee. An invoice, its checkout and the top-up worked live with the test token on 2026-12-24. Bale refuses test invoices to anyone but the bot's owner (403); `TEST_TOPUP=1` gives everyone free top-ups instead. The docs state no minimum or maximum invoice amount.
 - Telegram: only tested against a local fake server. Check that the server can reach `api.telegram.org`.
 - Telegram's rules say digital services sold in a bot must be paid in Telegram Stars. Whether the button to Bale is acceptable to them is not known.
 - Phone numbers are given to new people after some time. The new owner of a number would open the old owner's wallet; the old accounts get a message, nothing else prevents it.
 - Whether the AvalAI free credit covers image models.
 - Legal side in Iran (terms, payments to a personal wallet, handling people's photos) was not researched.
+
+## Before going live
+
+Put the real wallet token back, set `TEST_TOPUP=0`, and do not carry the test database over: its trial top-ups look like money and count as shop commission.
 
 ## Files
 

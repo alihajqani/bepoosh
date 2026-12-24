@@ -139,3 +139,54 @@ def test_proxy_is_used_for_calls_and_downloads(server):
     SCRIPT.append((200, {"ok": True, "result": {"id": 1}}))
     assert client.call("getMe") == {"id": 1}
     assert SEEN[0][0] == "http://telegram.invalid/botTOK/getMe"
+
+
+@pytest.fixture
+def deaf():
+    """A messenger that receives every request but whose answers are lost on the way."""
+    seen = []
+
+    class Deaf(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            seen.append(self.path.rsplit("/", 1)[1])
+            self.close_connection = True  # hang up without a word
+
+        def log_message(self, *a):
+            pass
+
+    httpd = HTTPServer(("127.0.0.1", 0), Deaf)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield Bale("T", f"http://127.0.0.1:{httpd.server_port}"), seen
+    httpd.shutdown()
+
+
+def test_message_whose_answer_is_lost_is_not_sent_twice(deaf, monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    client, seen = deaf
+    client.send(1, "hi")  # most likely delivered: not an error for the caller
+    assert seen == ["sendMessage"]
+
+
+def test_invoice_whose_answer_is_lost_is_not_sent_twice(deaf, monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    client, seen = deaf
+    with pytest.raises(BaleError) as e:
+        client.invoice(chat_id=1, title="t")
+    assert seen == ["sendInvoice"] and e.value.unknown
+
+
+def test_result_photo_is_sent_again_because_a_missing_one_costs_the_user(deaf, monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    client, seen = deaf
+    with pytest.raises(BaleError):
+        client.send_photo(1, b"JPEG", None)
+    assert seen == ["sendPhoto"] * 3
+
+
+def test_message_that_never_left_is_tried_again(monkeypatch):
+    pauses = []
+    monkeypatch.setattr("time.sleep", pauses.append)
+    with pytest.raises(BaleError) as e:
+        Bale("T", "http://127.0.0.1:9").send(1, "hi")  # nothing listens there
+    assert len(pauses) == 1 and not e.value.unknown

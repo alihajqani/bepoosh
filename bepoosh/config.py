@@ -37,13 +37,14 @@ class Config:
     telegram_support: str = ""
     telegram_base: str = "https://api.telegram.org"
     telegram_proxy: str = ""
+    test_topup: bool = False  # top-ups cost nothing; only with a WALLET-TEST token
 
 
 def for_telegram(config: Config) -> Config:
     """The same settings as the Telegram bot sees them. It takes no payments: people top up in Bale."""
     admin = config.telegram_admin_id
     return replace(config, admin_id=account_id(TELEGRAM, admin) if admin else None, wallet_token="",
-                   support_contact=config.telegram_support)
+                   test_topup=False, support_contact=config.telegram_support)
 
 
 def parse_topups(text: str) -> tuple[int, ...]:
@@ -88,6 +89,8 @@ def check_ranges(config: Config) -> None:
             raise ValueError(f"{name}: must be {low} or more")
     if config.commission_percent > 100:
         raise ValueError("COMMISSION_PERCENT: must be 100 or less")
+    if config.test_topup and not config.wallet_token.startswith("WALLET-TEST"):
+        raise ValueError("TEST_TOPUP: gives credit for free, so it needs a WALLET-TEST token in BALE_WALLET_TOKEN")
 
 
 def load(env_file: str = ".env") -> Config:
@@ -121,6 +124,7 @@ def load(env_file: str = ".env") -> Config:
         telegram_support=get("TELEGRAM_SUPPORT_CONTACT", ""),
         telegram_base=get("TELEGRAM_API_BASE", Config.telegram_base).rstrip("/"),
         telegram_proxy=get("TELEGRAM_PROXY", ""),
+        test_topup=get("TEST_TOPUP", "0") == "1",
     )
     check_ranges(config)
     return config
