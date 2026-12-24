@@ -121,8 +121,7 @@ Known weak spots: a shirt that was tucked in is sometimes shown hanging out, and
 - That AvalAI accepts `generationConfig.imageConfig.aspectRatio` for this model (if it answers 400, the bot sends the request without it).
 - Bale: `reply_markup` in multipart and the wallet's real fee. An invoice, its checkout and the top-up worked live with the test token on 2026-12-24. Bale refuses test invoices to anyone but the bot's owner (403); `TEST_TOPUP=1` gives everyone free top-ups instead. The docs state no minimum or maximum invoice amount.
 - Bad results: sending a photo to the admin and deleting it at once worked live in Bale on 2026-12-24. Deleting after 23 hours, and in Telegram, is from the docs only.
-- The Telegram gateway: tested in Node with a pretend Telegram, not on Cloudflare. Several real AvalAI keys: only one was at hand.
-- Telegram: only tested against a local fake server. Check that the server can reach `api.telegram.org`.
+- Worked live on the server on 2026-12-24: one whole try-on in Telegram through the gateway and the relay, with four AvalAI keys taking turns. Not seen live: a key that runs empty, and a customer who shares a bad result.
 - Telegram's rules say digital services sold in a bot must be paid in Telegram Stars. Whether the button to Bale is acceptable to them is not known.
 - Phone numbers are given to new people after some time. The new owner of a number would open the old owner's wallet; the old accounts get a message, nothing else prevents it.
 - Whether the AvalAI free credit covers image models.
