@@ -180,7 +180,7 @@ def test_without_permission_file_ids_are_forgotten_after_ten_minutes(env, monkey
     bot.forget_photos()
     assert db._one("SELECT COUNT(*) FROM samples")[0] == 0
     press(bot, 1, f"bad:{job}")
-    assert bale.texts(1)[-1] == texts.SHARE_LATE
+    assert bale.texts(1)[-1] == texts.RATED_BAD_LATE
 
 
 def test_with_permission_file_ids_stay_for_a_day(env, monkeypatch):

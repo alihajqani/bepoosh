@@ -173,7 +173,9 @@ DISCLAIMER = f"نتیجه تقریبی است و اندازه یا جنس پار
 
 DELETED = "عکس ذخیره‌شده‌ی شما پاک شد. هر وقت خواستید دوباره عکس بفرستید."
 
-BTN_BAD_RESULT = "نتیجه خوب نبود"
+BTN_GOOD_RESULT = "👍 خوب بود"
+BTN_BAD_RESULT = "👎 خوب نبود"
+RATED_GOOD = "ممنون! نظرتان ثبت شد."
 BTN_SHARE = "اجازه می‌دهم"
 BTN_NO_SHARE = "نه"
 
@@ -194,6 +196,7 @@ SHARE_NO = "باشه، عکس‌ها را نمی‌بینیم."
 SHARE_TAKEN_BACK = "باشه، اجازه‌تان را پس گرفتید و عکس‌ها را پاک می‌کنیم."
 SHARE_AGAIN = "برای این عکس‌ها قبلاً اجازه داده‌اید. ممنون!"
 SHARE_LATE = "عکس‌های این امتحان دیگر در دسترس نیست."
+RATED_BAD_LATE = "ممنون که گفتید؛ نظرتان ثبت شد. " + SHARE_LATE
 REWARD_USED = "پاداش امروز را قبلاً گرفته‌اید و این بار پاداشی اضافه نمی‌شود."
 SAMPLE_PHOTOS = {"person": "عکس مشتری", "garment": "عکس لباس", "result": "نتیجه"}
 
@@ -429,6 +432,7 @@ def confirm_payout(code: str, due: int) -> str:
 STAT_NAMES = {
     "users": "کاربران", "bale_accounts": "حساب بله", "telegram_accounts": "حساب تلگرام", "with_phone": "با شماره", "buyers": "خریداران", "done": "کل امتحان‌ها",
     "done_today": "امتحان امروز", "rejected_today": "رد شده‌ی امروز", "failed_today": "ناموفق امروز",
+    "looks_refused_today": "رد در بررسی اولیه‌ی امروز", "liked": "👍 خوب بود", "disliked": "👎 خوب نبود",
     "topups_toman": "کل شارژها (تومان)", "plans_toman": "کل اشتراک‌ها (تومان)",
     "commission_due_toman": "پورسانت بدهکار (تومان)", "wallets_toman": "موجودی کیف پول‌ها (تومان)",
     "earned_toman": "مصرف کاربران (تومان)", "provider_cost_toman": "هزینه‌ی AvalAI (تومان)",

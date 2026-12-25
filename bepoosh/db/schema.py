@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS samples(
 CREATE TABLE IF NOT EXISTS shown(
   chat INTEGER NOT NULL, message_id INTEGER NOT NULL, job_id INTEGER NOT NULL, account INTEGER NOT NULL,
   sent_at REAL NOT NULL, delete_at REAL NOT NULL, PRIMARY KEY(chat, message_id));
+CREATE TABLE IF NOT EXISTS looks(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, result TEXT NOT NULL, created_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
@@ -48,7 +50,8 @@ ADDED_COLUMNS = {
     "accounts": ("person_check TEXT",),  # JSON from the first look at person_file; empty = not looked at yet
     "users": ("ref TEXT", "ref_at REAL", "blocked INTEGER NOT NULL DEFAULT 0"),
     "jobs": ("shop TEXT", "ref TEXT", "commission INTEGER NOT NULL DEFAULT 0",
-             "account INTEGER"),
+             "account INTEGER",
+             "liked INTEGER"),  # what the customer said about the picture: 1 good, 0 bad, empty = nothing
     "shops": ("channel INTEGER", "claim TEXT",  # unused since a shop is made for a phone number
               "owner_phone TEXT"),
     "orders": ("shop TEXT", "tries INTEGER NOT NULL DEFAULT 0"),

@@ -140,8 +140,8 @@ class TryOns(FirstLook, Payments, Sharing):
                         notice = texts.WARNED_RESULT + "\n\n" + notice
                     self.watch_costs(fitting)
                     buttons = [[button(texts.M_ITEM, "cmd:/item"), button(texts.M_ME, "cmd:/me")]]
-                    buttons += self.bad_result_button(job_id, user_id, person_file, garment_file,
-                                                      self._photo_id(sent or {}))
+                    buttons += self.rating_buttons(job_id, user_id, person_file, garment_file,
+                                                   self._photo_id(sent or {}))
             else:
                 status = "rejected"
                 reason, notice, buttons = self.rejection(user_id, person_file, garment_file, fitting,

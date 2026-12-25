@@ -79,6 +79,8 @@ Gifts are not in AvalAI's `remaining_irt`, only in `total_unit`; a package count
 
 Users work with buttons (bottom keyboard and inline). The admin also gets a panel button: numbers, shops (create, record payouts), and per user: add one try-on of money or a free try, block. Money added this way is logged in the `grants` table.
 
+For learning from real users: `looks` keeps what the first look said about each photo of a person (`ok`, the reason it was refused, or `error`), and `jobs.liked` keeps the 👍 / 👎 under a picture (the last tap counts, no money moves). Neither holds a photo. The panel shows the totals; reasons: `SELECT result, COUNT(*) FROM looks GROUP BY result`.
+
 The support button is always in the menu, next to the phone button, and under messages about a failed try-on, an unrecorded payment or a block. A tap sends the admin on both messengers the customer's name, phone, balance, last try-on and last payment, with a button to their page; the admin then calls or writes to them. One request per 10 minutes (a day for someone who is blocked).
 
 ## Run

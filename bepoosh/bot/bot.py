@@ -127,7 +127,7 @@ class Bot(Polling, Signup, TryOns, Shops, AdminPanel, Support):
             self.run_command(user_id, "/me", [], {})
         elif data.startswith("which:"):
             self.sort_photo(user_id, data[6:])
-        elif data.startswith(("bad:", "share:", "noshare:")):
+        elif data.startswith(("good:", "bad:", "share:", "noshare:")):
             self.sharing_button(user_id, data)
         elif data == "wallet":
             self.show_wallet(user_id)

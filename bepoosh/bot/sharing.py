@@ -17,15 +17,17 @@ GIVE_UP = 47 * 3600  # neither messenger deletes a message older than 48 hours
 
 
 class Sharing(Base):
-    def bad_result_button(self, job_id: int, user_id: int, person: str, garment: str, result: str | None) -> list:
-        """The button row under a delivered picture, if there is an admin to look at it."""
-        if not result or not self.hub.admins:
-            return []
-        self.db.keep_sample(job_id, user_id, person, garment, result)
-        return [[button(texts.BTN_BAD_RESULT, f"bad:{job_id}")]]
+    def rating_buttons(self, job_id: int, user_id: int, person: str, garment: str, result: str | None) -> list:
+        """The row under a delivered picture: good or bad. "Bad" needs an admin who can look at the photos."""
+        row = [button(texts.BTN_GOOD_RESULT, f"good:{job_id}")]
+        if result and self.hub.admins:
+            self.db.keep_sample(job_id, user_id, person, garment, result)
+            row.append(button(texts.BTN_BAD_RESULT, f"bad:{job_id}"))
+        return [row]
 
     def sharing_button(self, user_id: int, data: str) -> None:
-        """bad:JOB asks, share:JOB:1 agrees to the promised reward, share:JOB:0 agrees without one, noshare:JOB."""
+        """good:JOB and bad:JOB record an opinion; bad:JOB also asks for the photos,
+        share:JOB:1 agrees to the promised reward, share:JOB:0 agrees without one, noshare:JOB."""
         action, job, promised = (data.split(":") + ["", ""])[:3]
         if not job.isdecimal() or len(job) > 15:
             return
@@ -34,10 +36,13 @@ class Sharing(Base):
             had_agreed = self.db.forget_sample(job_id, user_id)
             self.pool.submit(self.remove_shown)
             return self.api.send(user_id, texts.SHARE_TAKEN_BACK if had_agreed else texts.SHARE_NO)
-        if action == "bad":
+        if action in ("good", "bad"):
+            rated = self.db.rate(job_id, user_id, action == "good")
+            if action == "good":
+                return self.api.send(user_id, texts.RATED_GOOD if rated else texts.SHARE_LATE)
             sample = self.db.sample(job_id, user_id)
             if not sample:
-                return self.api.send(user_id, texts.SHARE_LATE)
+                return self.api.send(user_id, texts.RATED_BAD_LATE if rated else texts.SHARE_LATE)
             if sample["agreed_at"]:
                 return self.api.send(user_id, texts.SHARE_AGAIN)
             return self.ask_share(user_id, job_id, self.cfg.share_reward if self.db.reward_due(job_id) else 0)

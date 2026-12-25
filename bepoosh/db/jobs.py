@@ -65,6 +65,12 @@ class Jobs(Shops):
                     c.execute("UPDATE users SET balance=balance+? WHERE id=?", (job["charged"], job["user_id"]))
             return True
 
+    def rate(self, job_id: int, account: int, liked: bool) -> bool:
+        """What the customer thinks of a delivered picture; the last answer counts. False if it is not theirs."""
+        with self._tx() as c:
+            return bool(c.execute("UPDATE jobs SET liked=? WHERE id=? AND account=? AND status='done'",
+                                  (int(liked), job_id, account)).rowcount)
+
     def job(self, job_id: int) -> sqlite3.Row | None:
         return self._one("SELECT * FROM jobs WHERE id=?", job_id)
 

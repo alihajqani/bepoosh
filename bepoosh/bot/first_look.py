@@ -62,12 +62,12 @@ class FirstLook(Steps):
         """Runs in a worker thread."""
         if not self.waiting_for_look(user_id, file_id):
             return
-        check, notice, buttons = None, texts.GOT_PERSON, []
+        check, result, notice, buttons = None, "error", texts.GOT_PERSON, []
         try:
             check = look_at_person(self.ai, prepare(self.api.download(file_id)), accept)
             self.db.add_look_cost(check.cost.toman)
         except BadImage:
-            notice = texts.UNREADABLE
+            result, notice = "unreadable", texts.UNREADABLE
         except ProviderError as error:
             log.error("first look: %s", error)
             if error.kind == "account":
@@ -79,6 +79,8 @@ class FirstLook(Steps):
         if not self.waiting_for_look(user_id, file_id):
             return
         arrived = self.db.user(user_id)["person_at"]
+        if check:
+            result = check.problem if check.problem != "ok" else check.advice or "ok"
         if check and check.fine:
             self.keep_check(user_id, file_id, check)
             notice = texts.PERSON_GOOD
@@ -93,6 +95,10 @@ class FirstLook(Steps):
         else:
             buttons = self.next_step(user_id) + [CANCEL]
         self._safe_send(user_id, notice, buttons)
+        try:
+            self.db.add_look(user_id, result)  # last: a record that fails must not cost the customer the answer
+        except Exception:
+            log.exception("first look not recorded: %s", result)
 
     def keep_check(self, user_id: int, file_id: str, check: Check) -> None:
         self.db.keep_check(user_id, file_id, json.dumps({"box": check.box, "warned": check.warned, "low": check.low}))
