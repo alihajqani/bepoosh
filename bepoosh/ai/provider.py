@@ -13,7 +13,7 @@ from . import quality
 from .framing import fit_item
 from .keys import Key, Keys
 from .photos import BadImage, Box, nearest_ratio, prepare
-from .prompts import ITEM_PROMPT, PERSON_PROMPT, QUALITY_PROMPT, try_on_prompt
+from .prompts import PERSON_PROMPT, item_prompt, quality_prompt, try_on_prompt
 from .replies import Check, Cost, ProviderError, TryOn, message_text, parse_check, parse_cost, parse_image, read_json
 
 log = logging.getLogger("bepoosh")
@@ -85,8 +85,9 @@ class Provider:
     def check_person(self, photo: bytes) -> Check:
         return self._check(photo, PERSON_PROMPT, "person")
 
-    def check_item(self, photo: bytes) -> Check:
-        return self._check(photo, ITEM_PROMPT, "garment")
+    def check_item(self, photo: bytes, want: str = "") -> Check:
+        """`want`: the piece of an outfit that the customer chose, a key of `prompts.PIECES`."""
+        return self._check(photo, item_prompt(want), "garment")
 
     def _check(self, photo: bytes, prompt: str, kind: str) -> Check:
         reply = self._post({
@@ -108,14 +109,14 @@ class Provider:
             "modalities": ["image", "text"],
             "generationConfig": {"imageConfig": {"aspectRatio": nearest_ratio(person)}},
             "messages": [{"role": "user", "content": [
-                {"type": "text", "text": try_on_prompt(body, faults, bool(item and item.worn))},
+                {"type": "text", "text": try_on_prompt(body, faults, bool(item and item.worn), item.want if item else "")},
                 {"type": "image_url", "image_url": {"url": data_url(person)}},
                 {"type": "image_url", "image_url": {"url": data_url(garment)}}]}],
         }, timeout=150, resend_after_timeout=False)  # it may have been made and billed: do not pay twice
         return TryOn(parse_image(reply), parse_cost(reply))
 
     def flaws(self, person: bytes, picture: bytes, garment: bytes, body: Box | None = None,
-              ask_anyway: bool = False) -> tuple[list[str], Cost]:
+              ask_anyway: bool = False, want: str = "") -> tuple[list[str], Cost]:
         """What is wrong with a finished try-on, and what asking cost. Empty when nothing was found.
 
         The vision model misses a body that grew wider, so pixels decide that, and lost legs, for free and first.
@@ -130,7 +131,7 @@ class Provider:
                 "model": self.vision_model,
                 "temperature": 0,
                 "messages": [{"role": "user", "content": [
-                    {"type": "text", "text": QUALITY_PROMPT},
+                    {"type": "text", "text": quality_prompt(want)},
                     {"type": "image_url", "image_url": {"url": data_url(person)}},
                     {"type": "image_url", "image_url": {"url": data_url(prepare(picture))}},
                     {"type": "image_url", "image_url": {"url": data_url(garment)}}]}],

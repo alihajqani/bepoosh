@@ -11,7 +11,7 @@ from bepoosh.bot.signup import iran_mobile
 from bepoosh.config import Config
 from bepoosh.db import DB
 from bepoosh.messenger import Hub, MessengerError
-from helpers import (ADMIN, FakeMessenger, Stop, accept, inline, msg, photo, press, send_item, send_me, share_phone,
+from helpers import (ADMIN, add_shop, FakeMessenger, Stop, accept, inline, msg, photo, press, send_item, send_me, share_phone,
                      top_up, try_on)
 
 PHONE = "+98 912 345 6789"
@@ -171,7 +171,7 @@ def test_the_other_account_is_told_when_a_new_one_joins_the_wallet(both):
 
 def test_shop_link_exists_for_both_and_telegram_arrivals_earn_commission(both):
     bale, telegram, db = both
-    bale.handle({"message": msg(ADMIN, "/newshop myshop 50 My Shop")})
+    bale.handle({"message": msg(ADMIN, "/newshop myshop 09120000050 My Shop")})
     reply = bale.api.texts(ADMIN)[-1]
     assert "https://ble.ir/bepoosh_bale?start=myshop" in reply
     assert "https://t.me/bepoosh_telegram?start=myshop" in reply
@@ -184,8 +184,8 @@ def test_shop_link_exists_for_both_and_telegram_arrivals_earn_commission(both):
 
 def test_a_known_customer_is_not_new_again_on_the_other_messenger(both):
     bale, telegram, db = both
-    db.add_shop("first", 50, "First")
-    db.add_shop("second", 51, "Second")
+    add_shop(db, "first", 50, "First")
+    add_shop(db, "second", 51, "Second")
     join(bale, 1)  # came alone
     telegram.handle({"message": msg(70, "/start first")})
     join(telegram, 70)
@@ -199,7 +199,7 @@ def test_a_known_customer_is_not_new_again_on_the_other_messenger(both):
 
 def test_owner_has_the_shop_on_both_and_earns_nothing_from_own_link(both):
     bale, telegram, db = both
-    db.add_shop("myshop", 50, "My Shop")
+    add_shop(db, "myshop", 50, "My Shop")
     telegram.handle({"message": msg(70, "/start myshop")})  # the owner tries the link before Bale knows them
     join(telegram, 70)
     join(bale, 50)
@@ -208,17 +208,29 @@ def test_owner_has_the_shop_on_both_and_earns_nothing_from_own_link(both):
     assert [s["code"] for s in db.shops(tg(70))] == [s["code"] for s in db.shops(50)] == ["myshop"]
 
 
-def test_claiming_a_shop_ends_the_owners_own_referral(db):
-    db.add_channel_shop("chan", -100, "C", "secret")
-    db.user(5)
-    assert db.refer(5, "chan")
-    db.claim_shop("secret", 5)
-    assert db.user(5)["ref"] is None
+def test_owning_a_shop_ends_the_owners_own_referral(both):
+    bale, telegram, db = both
+    db.add_shop("mine", "989123456789", "Mine")
+    telegram.handle({"message": msg(70, "/start mine")})
+    assert db.user(tg(70))["ref"] == "mine"
+    join(telegram, 70)  # proves the number on Telegram
+    assert db.user(tg(70))["ref"] is None and db.shop("mine")["owner_id"] == db.user(tg(70))["id"]
+    join(bale, 1)
+    assert [s["code"] for s in db.shops(1)] == ["mine"]
+
+
+def test_a_number_known_on_the_other_messenger_gets_the_shop(both):
+    bale, telegram, db = both
+    db.add_shop("mine", "989123456789", "Mine")
+    db._conn.execute("INSERT INTO phones VALUES('989123456789', 1, 0)")  # known, but the shop was left without owner
+    db.user(1)
+    join(telegram, 70)
+    assert db.shop("mine")["owner_id"] == 1 and texts.shop_yours("Mine") in telegram.api.texts(tg(70))
 
 
 def test_shop_plan_limit_is_per_person_not_per_messenger(both):
     bale, telegram, db = both
-    db.add_shop("myshop", 50, "My Shop")
+    add_shop(db, "myshop", 50, "My Shop")
     db._conn.execute("UPDATE shops SET quota=100, expires_at=9e12")
     db._conn.execute("UPDATE shops SET expires_at=strftime('%s','now')+86400")
     bale.handle({"message": msg(1, "/start myshop")})
@@ -238,7 +250,7 @@ def test_telegram_wallet_points_to_bale_and_never_sends_an_invoice(both):
     button = telegram.api.sent[-1][2][0][0]
     assert button["url"] == "https://ble.ir/bepoosh_bale" and "بله" in telegram.api.texts(tg(70))[-1]
     telegram.handle({"callback_query": {"id": "q", "from": {"id": 70}, "data": "topup:0"}})
-    db.add_shop("myshop", tg(70), "My Shop")
+    add_shop(db, "myshop", tg(70), "My Shop")
     telegram.handle({"message": msg(70, "/shop")})
     assert "https://ble.ir/bepoosh_bale" in str(telegram.api.sent[-1][2])
     telegram.handle({"callback_query": {"id": "q", "from": {"id": 70}, "data": "plan:0:myshop"}})
@@ -282,13 +294,10 @@ def test_new_shop_from_a_telegram_forward(both):
     telegram.handle({"message": msg(TG_ADMIN, "x", forward_origin={"type": "hidden_user", "sender_user_name": "x"})})
     assert not db.shops()
     telegram.handle({"message": msg(TG_ADMIN, "x", forward_origin={"type": "user", "sender_user": seller})})
+    telegram.handle({"message": msg(TG_ADMIN, "09120000077")})
+    assert db.shop("shop1")["owner_phone"] == "989120000077" and db.shop("shop1")["owner_id"] == 0
+    join(telegram, 77, "09120000077")
     assert db.shop("shop1")["owner_id"] == tg(77)
-    channel = {"id": -100, "type": "channel", "title": "Chan"}
-    for bot, admin, extra in ((telegram, TG_ADMIN, {"forward_origin": {"type": "channel", "chat": channel}}),
-                              (bale, ADMIN, {"forward_from_chat": channel})):
-        bot.handle({"callback_query": {"id": "q", "from": {"id": admin}, "data": "adm:newshop"}})
-        bot.handle({"message": msg(admin, "x", **extra)})
-    assert len(db.shops()) == 3  # the same channel id on two messengers is two channels
 
 
 # ---- running together

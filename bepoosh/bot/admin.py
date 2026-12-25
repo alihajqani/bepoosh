@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 import re
-import secrets
 
 from .. import texts
-from ..accounts import BALE
 from .base import Base
 from .menu import button
 from .shops import CODE
+from .signup import iran_mobile
 
 
 def forward_source(msg: dict) -> tuple[dict, dict, bool]:
@@ -19,11 +18,22 @@ def forward_source(msg: dict) -> tuple[dict, dict, bool]:
     return sender, chat, any(k in msg for k in ("forward_origin", "forward_from", "forward_from_chat", "forward_date"))
 
 
-def parse_shop(args: list[str]) -> tuple[str, int, str] | None:
-    """(code, owner's plain id, name) from "CODE OWNER_ID NAME", or None if it is not that."""
-    if len(args) < 3 or not CODE.match(args[0].lower()) or not args[1].isdecimal():
+def full_name(person: dict) -> str:
+    return " ".join(filter(None, (person.get("first_name"), person.get("last_name")))).strip()
+
+
+def parse_shop(args: list[str]) -> tuple[str, str, str] | None:
+    """(code or "", owner's phone, name) from "[CODE] PHONE NAME", or None if it is not that.
+
+    A code is public, so it must not be the owner's number.
+    """
+    code = ""
+    if args and re.search("[a-z]", args[0].lower()) and CODE.match(args[0].lower()):
+        code, args = args[0].lower(), args[1:]
+    phone = iran_mobile(args[0]) if args else None
+    if not phone or len(args) < 2 or phone[-10:] in code:
         return None
-    return args[0].lower(), int(args[1]), " ".join(args[2:])[:40]
+    return code, phone, " ".join(args[1:])[:40]
 
 
 class AdminPanel(Base):
@@ -35,48 +45,49 @@ class AdminPanel(Base):
             [button(texts.A_USER, "adm:find"), button(texts.A_NEWSHOP, "adm:newshop")]])
 
     def shop_from_message(self, admin: int, msg: dict) -> bool:
-        """While a new shop is awaited, a forwarded message (or contact card) of the seller is enough."""
+        """While a new shop is awaited: a forwarded message gives its name, a contact card the owner's number too.
+
+        The shop belongs to whoever proves that number, so without a number there is no shop.
+        """
         contact = msg.get("contact") or {}
         sender, chat, forwarded = forward_source(msg)
-        if self._pending.get(admin) != "newshop" or not (forwarded or contact):
+        step, _, draft = self._pending.get(admin, "").partition(":")
+        if step != "newshop" or not (forwarded or contact):
             return False
-        if chat.get("id") and not sender:
-            self._pending.pop(admin, None)
-            self.shop_for_channel(admin, chat)
-            return True
-        if contact.get("user_id"):
-            sender = {**contact, "id": contact["user_id"]}
-        if not sender.get("id") or sender.get("is_bot"):
+        if contact:
+            code, _, name = draft.partition(":")
+            name = name or full_name(contact)
+            phone = iran_mobile(str(contact.get("phone_number", "")))
+        elif chat.get("id") and not sender:
+            code, name, phone = (chat.get("username") or "").lower(), chat.get("title") or "", None
+        elif sender.get("id") and not sender.get("is_bot"):
+            known = self.db.wallet(self.account(sender["id"]))
+            code, name, phone = "", full_name(sender) or sender.get("username") or "", known and known["phone"]
+        else:
             self.api.send(admin, texts.A_NO_SENDER)  # still waiting: forward another one or type it
             return True
-        self._pending.pop(admin, None)
-        owner = self.account(sender["id"])
-        owned = self.db.shops(owner)
-        if owned:
-            code = owned[0]["code"]
-            self.api.send(admin, texts.shop_exists(owned[0]["name"], self.hub.links(code)))
-            return True
-        code = self.free_code()
-        name = " ".join(filter(None, (sender.get("first_name"), sender.get("last_name")))).strip()
-        name = (name or sender.get("username") or code)[:40]
-        self.db.add_shop(code, owner, name)
-        self.api.send(admin, texts.shop_made(name, self.hub.links(code)))
+        if phone and name:
+            self._pending.pop(admin, None)
+            self.make_shop(admin, code, phone, name[:40])
+        else:
+            self._pending[admin] = f"newshop:{code if CODE.match(code) else ''}:{name[:40]}" if name else "newshop"
+            self.api.send(admin, texts.ask_owner_phone(name[:40]) if name else texts.A_ASK_SHOP)
         return True
 
-    def shop_for_channel(self, admin: int, chat: dict) -> None:
-        channel = chat["id"] if self.platform == BALE else f"{self.platform}:{chat['id']}"
-        shop = self.db.channel_shop(channel)
-        if not shop:
-            username = (chat.get("username") or "").lower()
-            code = username if CODE.match(username) and not self.db.shop(username) else self.free_code()
-            self.db.add_channel_shop(code, channel, (chat.get("title") or code)[:40], secrets.token_hex(8))
-            shop = self.db.shop(code)
-        self.api.send(admin, texts.shop_made(shop["name"], self.hub.links(shop["code"])))
-        if shop["claim"]:
-            self.send_claim(admin, shop)
-
-    def send_claim(self, admin: int, shop) -> None:
-        self.api.send(admin, texts.claim_note(self.hub.links(f"claim-{shop['claim']}"), shop["claim"]))
+    def make_shop(self, admin: int, code: str, phone: str, name: str) -> None:
+        """One shop per number. The link carries only the code, never the number."""
+        old = self.db.shop_of_phone(phone)
+        if old:
+            return self.api.send(admin, texts.shop_exists(old["name"], self.hub.links(old["code"])))
+        if not CODE.match(code) or phone[-10:] in code:
+            code = ""
+        code = code or self.free_code()
+        while not self.db.add_shop(code, phone, name):
+            code = self.free_code()
+        owner = self.db.shop(code)["owner_id"]
+        self.api.send(admin, texts.shop_made(name, self.hub.links(code), phone, bool(owner)))
+        for account in self.db.accounts(owner) if owner else []:
+            self.tell(account, texts.shop_yours(name))
 
     def free_code(self) -> str:
         number = 1
@@ -90,27 +101,36 @@ class AdminPanel(Base):
         if waiting == "find":
             user = self.db.find_user(text, self.platform)
             self.show_user(admin, user["id"]) if user else self.api.send(admin, texts.A_NOT_FOUND)
+        elif waiting and waiting.startswith("newshop:"):
+            _, code, name = waiting.split(":", 2)
+            phone = iran_mobile(text)
+            if phone:
+                self.make_shop(admin, code, phone, name)
+            else:
+                self._pending[admin] = waiting
+                self.api.send(admin, texts.ask_owner_phone(name))
         elif waiting == "newshop":
             shop = parse_shop(text.split())
             if not shop:
                 self._pending[admin] = "newshop"
                 self.api.send(admin, texts.A_ASK_SHOP)
-            elif self.db.add_shop(shop[0], self.account(shop[1]), shop[2]):
-                self.api.send(admin, texts.shop_made(shop[2], self.hub.links(shop[0])))
-            else:
+            elif shop[0] and self.db.shop(shop[0]):
                 self.api.send(admin, texts.A_CODE_TAKEN)
+            else:
+                self.make_shop(admin, *shop)
         return waiting is not None
 
     def admin_command(self, user_id: int, command: str, args: list[str]) -> bool:
-        """/newshop CODE OWNER_ID NAME, /shops, /payout CODE TOMAN. Returns True if it was one of these."""
+        """/newshop [CODE] PHONE NAME, /shops, /payout CODE TOMAN. Returns True if it was one of these."""
         if command == "/newshop":
             shop = parse_shop(args)
             if not shop:
-                reply = "/newshop CODE OWNER_ID NAME\nCODE: a-z 0-9 _ (3 to 20)"
-            elif self.db.add_shop(shop[0], self.account(shop[1]), shop[2]):
-                reply = f"ok\n{self.hub.links(shop[0])}"
-            else:
+                reply = "/newshop [CODE] PHONE NAME\nCODE: a-z 0-9 _ (3 to 20), not the phone number"
+            elif shop[0] and self.db.shop(shop[0]):
                 reply = "this code is taken"
+            else:
+                self.make_shop(user_id, *shop)
+                return True
         elif command == "/shops":
             lines = []
             for shop in self.db.shops():
@@ -176,5 +196,3 @@ class AdminPanel(Base):
             report = self.db.shop_report(shop["code"])
             rows = [[button(texts.A_PAY, f"adm:pay:{shop['code']}")]] if report["due"] > 0 else None
             self.api.send(admin, texts.shop_line(shop, report), rows)
-            if shop["claim"]:
-                self.send_claim(admin, shop)

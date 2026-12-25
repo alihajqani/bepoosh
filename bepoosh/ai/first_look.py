@@ -74,9 +74,18 @@ def look_at_person(ai: Provider, photo: bytes, accept: bool = False) -> Check:
     return replace(check, advice="", warned=True) if accept else check
 
 
-def look_at_item(ai: Provider, photo: bytes, accept: bool = False) -> Check:
+def look_at_item(ai: Provider, photo: bytes, accept: bool = False, want: str = "") -> Check:
+    """`want`: the piece of an outfit that the customer chose."""
     weak = "" if accept else weak_spot(photo)
     if weak:
         return Check(advice=weak)
-    check = ai.check_item(photo)
+    check = ai.check_item(photo, want)
+    if want:
+        check = replace(check, want=want, pieces=False, covers="upper" if want == "top" else "legs")
     return replace(check, advice="", warned=True) if accept else check
+
+
+def too_short(person: Check, item: Check) -> bool:
+    """The item is worn where the photo of the person has ended. Unknown counts as fine."""
+    needs = {"legs": ("waist", "hips"), "feet": ("waist", "hips", "thighs", "knees")}
+    return person.low in needs.get(item.covers, ())

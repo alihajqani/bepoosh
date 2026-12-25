@@ -58,16 +58,42 @@ CORRECTIONS = {
 }
 
 
-def try_on_prompt(body: Box | None, faults: Sequence[str] = (), worn: bool = False) -> str:
+# What the customer can choose when the photo shows an outfit (the button asks in bot/first_look.py).
+PIECES = {
+    "top": "only what is worn above the waist, with the jacket or coat if there is one. Not the trousers or skirt",
+    "bottom": "only the trousers, shorts or skirt. Not the shirt, jacket or coat",
+    "whole": "the whole outfit, top and bottom together. Not the shoes, bag or hat",
+}
+
+
+def chosen(want: str, picture: int) -> str:
+    return f"OF IMAGE {picture} THE CUSTOMER WANTS {PIECES[want]}." if want else ""
+
+
+def item_prompt(want: str = "") -> str:
+    if not want:
+        return ITEM_PROMPT
+    return ITEM_PROMPT + (f" The customer has chosen {PIECES[want]}. Judge only that, and draw box around only that. "
+                          'pieces is "one".')
+
+
+def quality_prompt(want: str = "") -> str:
+    return QUALITY_PROMPT + (f" {chosen(want, 3)} The rest of image 3 is not the item." if want else "")
+
+
+def try_on_prompt(body: Box | None, faults: Sequence[str] = (), worn: bool = False, want: str = "") -> str:
     """`body`: where the person is in image 1. `faults`: what was wrong with the picture before this one.
 
-    `worn`: image 2 shows another person in the item.
+    `worn`: image 2 shows another person in the item. `want`: the piece of the outfit that was chosen.
     """
     parts = [TRY_ON_PROMPT]
     if body and body[3] >= 0.97:
         parts.append(CUT_BODY)
     if worn:
         parts.append(WORN_ITEM)
+    if want:
+        parts.append(chosen(want, 2) + " Whatever else image 2 shows is not the item: there, the customer keeps the "
+                                       "clothes of image 1.")
     if faults:
         wrong = dict.fromkeys(fault.split()[0] for fault in faults)
         parts.append("AN EARLIER TRY WAS REFUSED. Do not repeat this:\n" +
@@ -80,7 +106,8 @@ PERSON_PROMPT = (
     "You check photos for a clothes try-on service. The image should show the customer, who will be edited to wear "
     "another item. Reply with JSON only, no prose: "
     '{"person": one of "ok","none","multiple","minor","explicit", '
-    '"photo": one of "good","cut","turned","covered","unclear", "box": [ymin,xmin,ymax,xmax]}. '
+    '"photo": one of "good","cut","turned","covered","unclear", "box": [ymin,xmin,ymax,xmax], '
+    '"low": one of "waist","hips","thighs","knees","feet"}. '
     'person: "ok" = exactly one clearly adult person; "none" = no visible person; '
     '"multiple" = more than one person; "minor" = the person looks or may be under 18; '
     '"explicit" = nudity or sexual content. '
@@ -93,7 +120,9 @@ PERSON_PROMPT = (
     '"unclear" = so blurred, dark or edited that the body cannot be seen well. '
     "When unsure about photo, answer good. "
     "box: a box around the whole customer, scaled 0-1000, from the top of the hair to the lowest visible part, and "
-    "from the outer edge of one arm to the outer edge of the other; null if there is no person."
+    "from the outer edge of one arm to the outer edge of the other; null if there is no person. "
+    "low: the lowest part of the customer's body that is inside the photo. A photo that ends at the belt or the "
+    "pockets of the trousers shows the hips, not the thighs."
 )
 
 ITEM_PROMPT = (
@@ -101,7 +130,8 @@ ITEM_PROMPT = (
     "Reply with JSON only, no prose: "
     '{"garment": one of "ok","none","underwear","explicit", '
     '"photo": one of "good","several","cut","covered","unclear", "box": [ymin,xmin,ymax,xmax], '
-    '"worn": "yes" or "no", "face": [ymin,xmin,ymax,xmax] or null}. '
+    '"worn": "yes" or "no", "face": [ymin,xmin,ymax,xmax] or null, "pieces": "one" or "several", '
+    '"covers": one of "upper","legs","feet","other"}. '
     'garment: "ok" = clothing, shoes, bag, hat, glasses or jewellery; "none" = not a wearable item; '
     '"underwear" = underwear, lingerie, swimwear or similar; "explicit" = nudity or sexual content. '
     'photo: "good" = the shape and details of the item can be seen. Worn by a model, on a hanger or mannequin, or '
@@ -115,7 +145,14 @@ ITEM_PROMPT = (
     "there is none. "
     "worn: yes if a real person wears or holds it. "
     "face: a box, scaled 0-1000, around that person's face, from the forehead to the chin and from ear to ear; null if "
-    "no face is visible, or if the item itself is worn on the head or face, such as a hat, scarf, glasses or earrings."
+    "no face is visible, or if the item itself is worn on the head or face, such as a hat, scarf, glasses or earrings. "
+    'pieces: "several" if one person or mannequin wears both a top and separate trousers or a separate skirt, and '
+    "most of each can be seen, so that the customer may mean either; the same for a matching set that lies side by "
+    'side. "one" for a single garment, for a dress, for a jacket over a shirt, and when only a little of the trousers '
+    "shows under a top. "
+    'covers: where the item is worn: "upper" = above the hips, such as a shirt, jacket or short coat; "legs" = '
+    'trousers, a skirt, a dress, a coat to the knees or longer, or a whole outfit; "feet" = shoes or socks; '
+    '"other" = a bag, hat, glasses, scarf or jewellery.'
 )
 
 # Its answers are read by quality.FLAWS.

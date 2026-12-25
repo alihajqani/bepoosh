@@ -116,6 +116,8 @@ class Bot(Polling, Signup, TryOns, Shops, AdminPanel):
                 self.ask_phone(user_id)
         elif data.startswith("anyway:"):
             self.go_on(user_id, data[7:])
+        elif data.startswith("piece:"):
+            self.pick_piece(user_id, data[6:])
         elif data == "newme" and user["phone"]:  # under results from before the two photo buttons
             self.run_command(user_id, "/me", [], {})
         elif data.startswith("which:"):

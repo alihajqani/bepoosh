@@ -31,7 +31,7 @@ def test_panel_is_admin_only(env):
     assert "adm:" not in str(bale.sent[-1])
     press(bot, 1, "adm:money:1")
     press(bot, 1, "adm:newshop")
-    say(bot, 1, "evil 1 x")
+    say(bot, 1, "evil 09120000001 x")
     assert db.user(1)["balance"] == 0 and db.shop("evil") is None
 
 
@@ -42,7 +42,7 @@ def test_panel_shop_user_support_and_payout(env):
     assert "adm:stats" in str(bale.sent[-1][2])
     press(bot, ADMIN, "adm:newshop")
     say(bot, ADMIN, "bad")  # asked again
-    say(bot, ADMIN, "mezon1 50 مزون بهار")
+    say(bot, ADMIN, "mezon1 09120000050 مزون بهار")
     assert db.shop("mezon1")["name"] == "مزون بهار"
     consent(bot, 1)
     press(bot, ADMIN, "adm:find")
@@ -69,15 +69,28 @@ def test_new_shop_from_a_forwarded_message(env):
     consent(bot, ADMIN)
     press(bot, ADMIN, "adm:newshop")
     bot.handle({"message": msg(ADMIN, "سلام", forward_date=1)})  # sender unknown: keep waiting
-    assert not db.shops()
     seller = {"id": 77, "first_name": "مزون", "last_name": "بهار"}
     bot.handle({"message": msg(ADMIN, photo="p1", forward_from=seller, forward_date=1)})
+    assert not db.shops() and bale.texts(ADMIN)[-1] == texts.ask_owner_phone("مزون بهار")  # no shop without a number
+    say(bot, ADMIN, "نمی‌دانم")
+    assert not db.shops() and bale.texts(ADMIN)[-1] == texts.ask_owner_phone("مزون بهار")
+    say(bot, ADMIN, "۰۹۱۲ ۰۰۰ ۰۰۷۷")
     shop = db.shop("shop1")
-    assert (shop["owner_id"], shop["name"]) == (77, "مزون بهار")
+    assert (shop["owner_id"], shop["owner_phone"], shop["name"]) == (0, "989120000077", "مزون بهار")
     assert "?start=shop1" in bale.texts(ADMIN)[-1] and db.user(ADMIN)["person_file"] is None
+    consent(bot, 77)
     press(bot, ADMIN, "adm:newshop")
-    bot.handle({"message": msg(ADMIN, forward_from=seller)})
-    assert len(db.shops()) == 1  # same seller: no second shop
+    bot.handle({"message": msg(ADMIN, forward_from=seller)})  # their number is known now, and they have a shop
+    assert len(db.shops()) == 1 and db.shop("shop1")["owner_id"] == 77
+
+
+def test_new_shop_from_a_contact_card(env):
+    bot, bale, ai, db = env
+    consent(bot, ADMIN)
+    press(bot, ADMIN, "adm:newshop")
+    bot.handle({"message": msg(ADMIN, contact={"phone_number": "+989120000077", "first_name": "بهار", "user_id": 5})})
+    shop = db.shop("shop1")  # the card's user id proves nothing here: only the number counts
+    assert (shop["owner_id"], shop["owner_phone"], shop["name"]) == (0, "989120000077", "بهار")
 
 
 def test_forwarded_photo_outside_the_panel_is_still_a_photo(env):
@@ -88,21 +101,19 @@ def test_forwarded_photo_outside_the_panel_is_still_a_photo(env):
     assert db.user(ADMIN)["person_file"] == "p1" and not db.shops()
 
 
-def test_shop_from_a_channel_post_is_claimed_once(env):
+def test_shop_from_a_channel_post_belongs_to_the_number(env):
     bot, bale, ai, db = env
     consent(bot, ADMIN)
     channel = {"id": -100, "type": "channel", "title": "مزون بهار", "username": "Mezon_Bahar"}
     for _ in range(2):  # forwarding twice makes one shop
         press(bot, ADMIN, "adm:newshop")
         bot.handle({"message": msg(ADMIN, "x", forward_from_chat=channel)})
+        say(bot, ADMIN, "09120000005")
     assert len(db.shops()) == 1
     shop = db.shop("mezon_bahar")
     assert (shop["name"], shop["owner_id"]) == ("مزون بهار", 0)
-    assert f"claim-{shop['claim']}" in bale.texts(ADMIN)[-1]
-    say(bot, 5, "/start claim-wrong")
+    say(bot, 6, "/start mezon_bahar")
+    consent(bot, 6)
     assert db.shop("mezon_bahar")["owner_id"] == 0
-    say(bot, 5, f"/start claim-{shop['claim']}")
-    say(bot, 6, f"/code claim-{shop['claim']}")
-    assert db.shop("mezon_bahar")["owner_id"] == 5
     consent(bot, 5)
-    assert texts.M_SHOP in str(bot.keyboard(5))
+    assert db.shop("mezon_bahar")["owner_id"] == 5 and texts.M_SHOP in str(bot.keyboard(5))

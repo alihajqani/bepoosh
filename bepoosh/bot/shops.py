@@ -16,10 +16,7 @@ class Shops(Payments):
     def arrive(self, user_id: int, code: str, typed: bool = False) -> None:
         """A shop link or a typed /code. Only a typed code gets an answer when it does nothing."""
         code = code.lower()
-        if code.startswith("claim-"):
-            shop = self.db.claim_shop(code[6:], user_id)
-            self.api.send(user_id, texts.claimed(shop["name"]) if shop else texts.CLAIM_USED)
-        elif CODE.match(code) and (self.db.refer(user_id, code) or typed and self.db.user(user_id)["ref"] == code):
+        if CODE.match(code) and (self.db.refer(user_id, code) or typed and self.db.user(user_id)["ref"] == code):
             shop = self.db.shop(code)
             self.api.send(user_id, texts.arrived(shop["name"], self.db.sponsored(user_id)))
         elif typed:

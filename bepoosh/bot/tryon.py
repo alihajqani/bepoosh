@@ -56,10 +56,17 @@ class TryOns(FirstLook, Payments, Sharing):
         self._waiting_for[user_id] = ITEM
         return False
 
-    def go_on(self, user_id: int, token: str) -> None:
+    def pick_piece(self, user_id: int, data: str) -> None:
+        """The answer to "which piece of this outfit?", as "top:TOKEN"."""
+        want, _, token = data.partition(":")
+        if want in texts.PIECES:
+            self.go_on(user_id, token, want)
+
+    def go_on(self, user_id: int, token: str, want: str = "") -> None:
         """The customer uses the photos we advised against, and pays for the picture, good or not.
 
-        Only the advice is skipped, no safety check is.
+        Only the advice is skipped, no safety check is. With `want` they only answered which piece they mean, which
+        accepts nothing.
         """
         held, user = self.held(user_id), self.db.user(user_id)
         if not held or held.token != token:
@@ -78,10 +85,13 @@ class TryOns(FirstLook, Payments, Sharing):
         if not held.garment:
             self.drop_held(user_id)
             return self.api.send(user_id, texts.GOT_PERSON, self.next_step(user_id) + [CANCEL])
-        if self.start(user_id, held.person, held.garment, held.check, accept=True):
-            self.drop_held(user_id)
+        self.drop_held(user_id)  # first: the job may ask the next question and hold the photos again
+        if not self.start(user_id, held.person, held.garment, held.check, held.accept if want else True,
+                          want or held.want):
+            self._held[user_id] = held  # no credit, for example: the button still works after a top-up
 
-    def start(self, user_id: int, person: str, garment: str, seen: Check | None, accept: bool = False) -> bool:
+    def start(self, user_id: int, person: str, garment: str, seen: Check | None, accept: bool = False,
+              want: str = "") -> bool:
         """Reserve the charge and open a job, or say why not. `seen`: the first look at the person, if there was one."""
         job_id, reason = self.db.reserve(user_id, self.cfg.daily_free_limit, self.cfg.daily_user_attempts,
                                          self.cfg.price_toman)
@@ -94,7 +104,7 @@ class TryOns(FirstLook, Payments, Sharing):
         except MessengerError:
             pass
         self._safe_send(user_id, texts.working(self.wait_minutes()))
-        self.pool.submit(self.run_job, job_id, user_id, person, garment, seen, accept)
+        self.pool.submit(self.run_job, job_id, user_id, person, garment, seen, accept, want)
         return True
 
     def wait_minutes(self) -> int:
@@ -110,7 +120,7 @@ class TryOns(FirstLook, Payments, Sharing):
         self.api.send(user_id, texts.BUSY if reason == "busy" else texts.TOO_MANY)
 
     def run_job(self, job_id: int, user_id: int, person_file: str, garment_file: str, seen: Check | None = None,
-                accept: bool = False) -> None:
+                accept: bool = False, want: str = "") -> None:
         """Runs in a worker thread. Every way out closes the job, and all but "done" give the charge back."""
         fitting = Fitting(self.ai, f"job {job_id}")
         status, reason, notice, buttons = "failed", "", texts.FAILED, None
@@ -118,7 +128,7 @@ class TryOns(FirstLook, Payments, Sharing):
             photos, user = self.load_photos(user_id, person_file, garment_file), self.db.user(user_id)
             if not seen and user["person_file"] == person_file:
                 seen = read_check(user)  # looked at while this job was waiting
-            good = fitting.check(*photos, seen, accept)
+            good = fitting.check(*photos, seen, accept, want)
             if fitting.person.fine and not seen:
                 self.keep_check(user_id, person_file, fitting.person)
             if good:
@@ -134,7 +144,8 @@ class TryOns(FirstLook, Payments, Sharing):
                                                       self._photo_id(sent or {}))
             else:
                 status = "rejected"
-                reason, notice, buttons = self.rejection(user_id, person_file, garment_file, fitting)
+                reason, notice, buttons = self.rejection(user_id, person_file, garment_file, fitting,
+                                                              accept, want)
         except Unusable as error:
             reason, notice, buttons = str(error)[:300], error.notice, self.ask_again(user_id, error.role)
             log.warning("job %s failed: %s", job_id, reason)
@@ -184,7 +195,8 @@ class TryOns(FirstLook, Payments, Sharing):
         except BadImage as error:
             raise Unusable(error, texts.BAD_PHOTO, ITEM) from error
 
-    def rejection(self, user_id: int, person_file: str, garment_file: str, fitting: Fitting) -> tuple[str, str, list]:
+    def rejection(self, user_id: int, person_file: str, garment_file: str, fitting: Fitting,
+                  accept: bool, want: str) -> tuple[str, str, list]:
         """The first look stopped the job: the reason for our records, what the customer reads, and the buttons.
 
         A photo of the person that will not do is forgotten, so the next photo is taken as the new one.
@@ -192,6 +204,12 @@ class TryOns(FirstLook, Payments, Sharing):
         about_person = not fitting.person.fine
         check: Check = fitting.person if about_person else fitting.item
         user = self.db.user(user_id)
+        if fitting.choose:
+            buttons = self.ask_again(user_id, ITEM)  # another photo of an item is welcome too
+            if user["person_file"] != person_file:
+                return "item: which piece", texts.ASK_ITEM + " " + texts.REFUNDED, buttons
+            held = Held(person_file, user["person_at"], known(fitting.person), garment_file, accept)
+            return "item: which piece", texts.WHICH_PIECE, self.hold_choice(user_id, held) + buttons
         if about_person:
             self.db.forget_person(user_id, person_file)
         buttons = self.ask_again(user_id, PERSON if about_person else ITEM)
@@ -202,7 +220,7 @@ class TryOns(FirstLook, Payments, Sharing):
             notice = (texts.WEAK_PERSON if about_person else texts.WEAK_ITEM)[check.advice]
         else:
             notice = texts.better_person(check.advice, again=True) if about_person else texts.better_item(check.advice)
-            held = Held(person_file, user["person_at"], known(fitting.person), garment_file)
+            held = Held(person_file, user["person_at"], known(fitting.person), garment_file, want=want)
             return reason, notice, self.hold(user_id, held) + buttons
         return reason, notice + " " + texts.REFUNDED, buttons
 

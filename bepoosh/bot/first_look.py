@@ -31,6 +31,8 @@ class Held:
     at: float  # when the photo of the person arrived
     check: Check | None = None  # of the person, if the AI has seen it
     garment: str = ""  # empty: the advice came before there was a garment
+    accept: bool = False  # the customer had already gone on against our advice when we asked for a piece
+    want: str = ""  # the piece they chose before we advised against the photo
     token: str = field(default_factory=lambda: secrets.token_hex(4))
 
 
@@ -93,12 +95,17 @@ class FirstLook(Steps):
         self._safe_send(user_id, notice, buttons)
 
     def keep_check(self, user_id: int, file_id: str, check: Check) -> None:
-        self.db.keep_check(user_id, file_id, json.dumps({"box": check.box, "warned": check.warned}))
+        self.db.keep_check(user_id, file_id, json.dumps({"box": check.box, "warned": check.warned, "low": check.low}))
 
     def hold(self, user_id: int, held: Held) -> list:
         """Keep the photos and return the button that goes on with them."""
         self._held[user_id] = held
         return [[button(texts.BTN_ANYWAY, f"anyway:{held.token}")]]
+
+    def hold_choice(self, user_id: int, held: Held) -> list:
+        """Keep the photos and return the buttons that say which piece of the outfit to try on."""
+        self._held[user_id] = held
+        return [[button(label, f"piece:{want}:{held.token}")] for want, label in texts.PIECES.items()]
 
     def held(self, user_id: int) -> Held | None:
         held = self._held.get(user_id)
@@ -110,7 +117,7 @@ class FirstLook(Steps):
 
 def known(check: Check) -> Check | None:
     """What is left to remember when the customer goes on: the advice was heard and the look was paid."""
-    return Check(box=check.box, warned=bool(check.advice) or check.warned) if check.safe else None
+    return Check(box=check.box, warned=bool(check.advice) or check.warned, low=check.low) if check.safe else None
 
 
 def read_check(user) -> Check | None:
@@ -118,4 +125,4 @@ def read_check(user) -> Check | None:
     if user["person_check"] is None:
         return None
     kept = json.loads(user["person_check"])
-    return Check(box=tuple(kept["box"]) if kept["box"] else None, warned=kept["warned"])
+    return Check(box=tuple(kept["box"]) if kept["box"] else None, warned=kept["warned"], low=kept.get("low", ""))

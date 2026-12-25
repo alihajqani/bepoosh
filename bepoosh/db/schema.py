@@ -49,7 +49,8 @@ ADDED_COLUMNS = {
     "users": ("ref TEXT", "ref_at REAL", "blocked INTEGER NOT NULL DEFAULT 0"),
     "jobs": ("shop TEXT", "ref TEXT", "commission INTEGER NOT NULL DEFAULT 0",
              "account INTEGER"),
-    "shops": ("channel INTEGER", "claim TEXT"),
+    "shops": ("channel INTEGER", "claim TEXT",  # unused since a shop is made for a phone number
+              "owner_phone TEXT"),
     "orders": ("shop TEXT", "tries INTEGER NOT NULL DEFAULT 0"),
     "grants": ("job INTEGER",),  # the try-on whose photos were shared; empty = given by the admin
     "payments": ("ref TEXT", "commission INTEGER NOT NULL DEFAULT 0"),

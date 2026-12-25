@@ -9,33 +9,24 @@ from .wallets import Wallets
 
 
 class Shops(Wallets):
-    def add_shop(self, code: str, owner_id: int, name: str) -> bool:
+    def add_shop(self, code: str, phone: str, name: str) -> bool:
+        """A shop for whoever proves this number: now, or when they register. False if the code is taken."""
         with self._tx() as c:
-            owner = self._wallet(c, owner_id)
-            made = c.execute("INSERT OR IGNORE INTO shops(code, owner_id, name, created_at) VALUES(?,?,?,?)",
-                             (code, owner, name, time.time())).rowcount == 1
-            self._drop_own_referral(c, owner)
-            return made
+            known = c.execute("SELECT user_id FROM phones WHERE phone=?", (phone,)).fetchone()
+            made = c.execute("INSERT OR IGNORE INTO shops(code, owner_id, name, created_at, owner_phone) "
+                             "VALUES(?,?,?,?,?)", (code, known["user_id"] if known else 0, name, time.time(), phone))
+            if known:
+                self._drop_own_referral(c, known["user_id"])
+            return made.rowcount == 1
 
-    def add_channel_shop(self, code: str, channel: int | str, name: str, claim: str) -> None:
-        """A shop known only by its channel: it has no owner until someone uses the secret claim."""
-        with self._tx() as c:
-            c.execute("INSERT INTO shops(code, owner_id, name, created_at, channel, claim) VALUES(?,0,?,?,?,?)",
-                      (code, name, time.time(), channel, claim))
+    def shop_of_phone(self, phone: str) -> sqlite3.Row | None:
+        return self._one("SELECT * FROM shops WHERE owner_phone=? OR owner_id=(SELECT user_id FROM phones "
+                         "WHERE phone=?) ORDER BY created_at", phone, phone)
 
-    def channel_shop(self, channel: int | str) -> sqlite3.Row | None:
-        return self._one("SELECT * FROM shops WHERE channel=?", channel)
-
-    def claim_shop(self, claim: str, user_id: int) -> sqlite3.Row | None:
-        """Make the user the owner. A claim works once."""
-        with self._tx() as c:
-            shop = c.execute("SELECT code FROM shops WHERE claim=? AND owner_id=0", (claim,)).fetchone()
-            if not shop:
-                return None
-            owner = self._wallet(c, user_id)
-            c.execute("UPDATE shops SET owner_id=?, claim=NULL WHERE code=?", (owner, shop["code"]))
-            self._drop_own_referral(c, owner)
-            return c.execute("SELECT * FROM shops WHERE code=?", (shop["code"],)).fetchone()
+    def waiting_shops(self, phone: str) -> list[sqlite3.Row]:
+        """Shops made for a number that nobody has proven yet."""
+        with self._lock:
+            return self._conn.execute("SELECT * FROM shops WHERE owner_phone=? AND owner_id=0", (phone,)).fetchall()
 
     def shop(self, code: str) -> sqlite3.Row | None:
         return self._one("SELECT * FROM shops WHERE code=?", code)

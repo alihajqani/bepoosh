@@ -124,6 +124,7 @@ WEAK_PERSON = {
            "اگر فقط عینک یا کلاه امتحان می‌کنید، همین عکس خوب است.",
     "turned": "در این عکس رو به دوربین نیستید. عکسی بفرستید که صاف و رو به دوربین ایستاده باشید.",
     "covered": "در این عکس دست‌ها یا وسیله‌ای جلوی بدنتان را گرفته است. عکسی بفرستید که جلوی بدنتان باز باشد.",
+    "half": "برای این لباس باید پاهایتان هم در عکس باشد، ولی عکستان فقط بالاتنه را نشان می‌دهد. یک عکس تمام‌قد از خودتان بفرستید.",
     "unclear": "در این عکس خوب دیده نمی‌شوید. عکس واضح‌تری با نور خوب بفرستید.",
 }
 
@@ -136,6 +137,9 @@ WEAK_ITEM = {
     "covered": "لباس در این عکس تا شده یا پوشیده است و شکلش معلوم نیست. عکسی بفرستید که باز باشد یا تن کسی باشد.",
     "unclear": "جزئیات لباس در این عکس دیده نمی‌شود. عکس واضح‌تری از آن بفرستید.",
 }
+
+PIECES = {"top": "بالاتنه", "bottom": "شلوار یا دامن", "whole": "کل لباس"}  # keys: ai/prompts.PIECES
+WHICH_PIECE = "در این عکس چند تکه لباس هست. کدام را می‌خواهید امتحان کنید؟ تا اینجا هزینه‌ای از شما کم نشده است."
 
 BTN_ANYWAY = "با همین عکس ادامه بده"
 GO_ON = (f" اگر می‌خواهید با همین عکس بسازم، دکمه‌ی «{BTN_ANYWAY}» را بزنید. "
@@ -358,8 +362,8 @@ A_UNBLOCK = "✅ رفع مسدودی"
 A_PAY = "ثبت تسویه"
 A_CONFIRM = "بله، واریز کرده‌ام"
 A_ASK_USER = "شماره‌ی موبایل کاربر یا شناسه‌ی او در همین پیام‌رسان را بفرستید."
-A_ASK_SHOP = "یک پیام از کانال فروشگاه یا از خود فروشنده را به اینجا فوروارد کنید (یا کارت مخاطب فروشنده را بفرستید). کد و لینک خودکار ساخته می‌شود."
-A_NO_SENDER = "فرستنده‌ی این پیام مشخص نیست. پیام دیگری از خود فروشنده فوروارد کنید، یا دستی بفرستید: کد، شناسه و نام. مثال:\nmezon1 123456789 مزون بهار"
+A_ASK_SHOP = "شماره‌ی موبایل صاحب فروشگاه و نام فروشگاه را بفرستید. مثال:\n09121234567 مزون بهار\n\nکارت مخاطب فروشنده هم کافی است. اگر پیامی از کانال یا خود فروشنده فوروارد کنید، نام را از آن برمی‌دارم و بعد شماره را می‌پرسم."
+A_NO_SENDER = "فرستنده‌ی این پیام مشخص نیست. پیام دیگری از خود فروشنده فوروارد کنید، یا شماره‌ی موبایل و نام فروشگاه را بنویسید. مثال:\n09121234567 مزون بهار"
 A_NOT_FOUND = "کاربری پیدا نشد."
 A_CODE_TAKEN = "این کد قبلاً گرفته شده است."
 A_NO_SHOPS = "هنوز فروشگاهی ثبت نشده است."
@@ -367,8 +371,19 @@ A_PAYOUT_OK = "تسویه ثبت شد."
 A_PAYOUT_NO = "ثبت نشد. مبلغ بیشتر از طلب فعلی است یا قبلاً ثبت شده."
 
 
-def shop_made(name: str, link: str) -> str:
-    return f"فروشگاه «{name}» ساخته شد. لینک اختصاصی:\n{link}"
+def local_phone(phone: str) -> str:
+    return "0" + phone[2:]
+
+
+def ask_owner_phone(name: str) -> str:
+    return f"شماره‌ی موبایل صاحب فروشگاه «{name}» را بفرستید. فقط کسی که با همین شماره در ربات ثبت‌نام کند صاحب فروشگاه می‌شود."
+
+
+def shop_made(name: str, link: str, phone: str, registered: bool) -> str:
+    owner = ("او قبلاً در ربات ثبت‌نام کرده و فروشگاه همین حالا به نامش شد." if registered else
+             "هر وقت با همین شماره در ربات ثبت‌نام کند، فروشگاه به نامش می‌شود.")
+    return (f"فروشگاه «{name}» ساخته شد.\nصاحب فروشگاه: {local_phone(phone)}\n{owner}\n\n"
+            f"لینک معرفی (شماره در آن نیست و باز کردنش کسی را صاحب فروشگاه نمی‌کند):\n{link}")
 
 
 def shop_exists(name: str, link: str) -> str:
@@ -380,7 +395,7 @@ def gift_money(toman: int) -> str:
 
 
 def account_name(account: int) -> str:
-    return f"{PLATFORMS[platform_of(account)]} {raw_id(account)}" if account else "هنوز مشخص نیست"
+    return f"{PLATFORMS[platform_of(account)]} {raw_id(account)}"
 
 
 def user_card(user, done: int, accounts: list[int]) -> str:
@@ -391,7 +406,8 @@ def user_card(user, done: int, accounts: list[int]) -> str:
 
 
 def shop_line(shop, report: dict) -> str:
-    return (f"«{shop['name']}» ({shop['code']})\nفروشنده: {account_name(shop['owner_id'])}\n"
+    owner = local_phone(shop["owner_phone"]) if shop["owner_phone"] else account_name(shop["owner_id"])
+    return (f"«{shop['name']}» ({shop['code']})\nصاحب: {owner}{'' if shop['owner_id'] else ' (هنوز ثبت‌نام نکرده)'}\n"
             f"مشتری: {fa(report['users'])}، سهمیه: {fa(shop['quota'])}\n"
             f"طلب: {fa(report['due'])} تومان، تسویه‌شده: {fa(report['paid'])} تومان")
 
@@ -413,13 +429,5 @@ def stats(values: dict) -> str:
     return "\n".join(f"{STAT_NAMES.get(k, k)}: {fa(v)}" for k, v in values.items())
 
 
-CLAIM_USED = "این لینک فعال‌سازی معتبر نیست یا قبلاً استفاده شده است."
-
-
-def claimed(name: str) -> str:
-    return f"فروشگاه «{name}» به نام شما فعال شد. بعد از ثبت‌نام، دکمه‌ی «{M_SHOP}» را می‌بینید."
-
-
-def claim_note(link: str, claim: str) -> str:
-    return (f"این لینک فعال‌سازی را فقط برای صاحب فروشگاه بفرستید. هر کس زودتر بازش کند صاحب فروشگاه می‌شود:\n{link}\n\n"
-            f"اگر لینک کار نکرد، این دستور را در ربات بفرستد:\n/code claim-{claim}")
+def shop_yours(name: str) -> str:
+    return f"فروشگاه «{name}» به نام شما ثبت شده است. لینک اختصاصی و پورسانتتان را با دکمه‌ی «{M_SHOP}» ببینید."

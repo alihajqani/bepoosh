@@ -13,7 +13,7 @@ from bepoosh.ai.replies import Check, Cost, ProviderError, TryOn
 from bepoosh.bot import run_all
 from bepoosh.config import load
 from bepoosh.messenger import MessengerError
-from helpers import (ADMIN, Stop, choices, consent, go_on, jpeg, later, msg, paid, paying, press, ready, reserve, send_item,
+from helpers import (add_shop, ADMIN, Stop, choices, consent, go_on, jpeg, later, msg, paid, paying, press, ready, reserve, send_item,
                      send_me, top_up, try_on)
 
 
@@ -228,7 +228,7 @@ def test_impossible_settings_are_refused_by_name(tmp_path, monkeypatch, name, va
 
 def test_wrong_or_late_shop_code_is_answered(env):
     bot, bale, ai, db = env
-    db.add_shop("myshop", 50, "My Shop")
+    add_shop(db, "myshop", 50, "My Shop")
     consent(bot)
     bot.handle({"message": msg(1, "/code nosuch")})
     assert bale.texts(1)[-1] == texts.CODE_UNKNOWN
@@ -300,7 +300,7 @@ def test_trial_topup_fills_the_wallet_without_an_invoice_and_says_so(env):
 
 def test_trial_plan_works_for_a_shop_owner_too(env):
     bot, bale, db = trial(env)
-    db.add_shop("mezon", 5, "Mezon")
+    add_shop(db, "mezon", 5, "Mezon")
     press(bot, 5, "plan:0:mezon")
     assert db.shop("mezon")["quota"] == bot.cfg.shop_plans[0][0]
     assert texts.TEST_PAYMENT in bale.texts(5)[-1]

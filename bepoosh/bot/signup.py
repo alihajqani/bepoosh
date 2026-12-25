@@ -42,16 +42,23 @@ class Signup(Menu, Payments):
         if not phone or forwarded or owner != raw_id(user_id):
             return self.ask_phone(user_id, texts.PHONE_BAD)
         own_wallet = self.db.user(user_id)["id"]
+        shops = self.db.waiting_shops(phone)
         granted = self.db.verify_phone(user_id, phone)
         user = self.db.user(user_id)
         if user["blocked"]:
             return self.api.send(user_id, texts.BLOCKED)
         if user["id"] == own_wallet:
             self.api.send(user_id, texts.phone_ok(granted), markup=self.keyboard(user_id))
+            self.tell_shops(user_id, shops)
             return None if granted else self.show_wallet(user_id)
         self.api.send(user_id, texts.wallet_joined(user["free"], user["balance"], self.cfg.price_toman),
                       markup=self.keyboard(user_id))
+        self.tell_shops(user_id, shops)
         for other in self.db.accounts(user_id):
             if other != user_id:
                 self.tell(other, texts.account_joined(user_id))
         self.maybe_offer_buy(user_id)
+
+    def tell_shops(self, user_id: int, shops: list) -> None:
+        for shop in shops:
+            self._safe_send(user_id, texts.shop_yours(shop["name"]))

@@ -11,6 +11,8 @@ from .photos import Box
 # What the first look can say about the photo of the person and of the garment.
 PROBLEMS = {"person": {"none", "multiple", "minor", "explicit"}, "garment": {"none", "underwear", "explicit"}}
 ADVICE = {"person": {"cut", "turned", "covered", "unclear"}, "garment": {"several", "cut", "covered", "unclear"}}
+LOWEST = ("waist", "hips", "thighs", "knees", "feet")  # the lowest part of the person that a photo shows
+COVERS = ("upper", "legs", "feet", "other")  # what the item is worn on
 FREE_ADVICE = {"small", "dark", "blurry"}  # found without AI, so such a photo was not checked for problems yet
 
 
@@ -41,6 +43,10 @@ class Check:
     cost: Cost = Cost()
     worn: bool = False  # the item is on another person
     face: Box | None = None  # that person's face, to be covered
+    pieces: bool = False  # the photo shows an outfit of several pieces: only the customer knows which one is meant
+    want: str = ""  # the piece the customer chose, a key of prompts.PIECES
+    covers: str = ""  # one of COVERS, if known
+    low: str = ""  # for a photo of the person: one of LOWEST, if known
     warned: bool = False  # the customer heard our advice and went on: they get and pay for the picture, good or not
 
     @property
@@ -95,7 +101,9 @@ def parse_check(text: str, kind: str) -> Check:
         raise ProviderError("bad", "check reply not understood")
     known = isinstance(advice, str) and advice in ADVICE[kind]
     return Check(problem, advice if known else "", parse_box(data.get("box")), worn=data.get("worn") == "yes",
-                 face=parse_box(data.get("face"), 0.01, 0.01))
+                 face=parse_box(data.get("face"), 0.01, 0.01), pieces=data.get("pieces") == "several",
+                 covers=data["covers"] if data.get("covers") in COVERS else "",
+                 low=data["low"] if data.get("low") in LOWEST else "")
 
 
 def parse_image(reply: dict) -> bytes:

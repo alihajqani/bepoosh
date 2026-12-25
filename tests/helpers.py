@@ -80,6 +80,7 @@ class FakeAI:
         self.result = TryOn(b"RESULT", Cost(0.0347, 10_084))
         self.checked = []  # "person" or "item" for each request
         self.made = 0
+        self.wanted = []  # the piece of an outfit asked for, in each look at an item
         self.told = []  # the faults each picture was to correct
         self.flaw_list = []  # what the quality check finds in each picture; empty = all good
         self.flaw_cost = Cost()
@@ -87,7 +88,8 @@ class FakeAI:
     def check_person(self, photo):
         return self._check("person", self.person)
 
-    def check_item(self, photo):
+    def check_item(self, photo, want=""):
+        self.wanted.append(want)
         return self._check("item", self.item)
 
     def _check(self, name, answer):
@@ -104,7 +106,7 @@ class FakeAI:
         self.made += 1
         return self.result
 
-    def flaws(self, person, picture, garment, body=None, ask_anyway=False):
+    def flaws(self, person, picture, garment, body=None, ask_anyway=False, want=""):
         self.compared_with, self.asked_anyway = garment, ask_anyway
         return (self.flaw_list.pop(0) if self.flaw_list else []), self.flaw_cost
 
@@ -246,6 +248,13 @@ def paying(env):
 
 
 # ---- on the database alone
+def add_shop(db, code, owner, name):
+    """A shop whose owner is already known by account."""
+    db.add_shop(code, f"98913{abs(owner):07d}", name)
+    with db._tx() as c:
+        c.execute("UPDATE shops SET owner_id=? WHERE code=?", (db._wallet(c, owner), code))
+
+
 def paid(db, user, toman=100_000, charge="c1"):
     payload, rial = db.new_order(user, toman)
     return db.pay(charge, payload, user, rial, "t")

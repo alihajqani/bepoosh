@@ -254,7 +254,7 @@ def test_a_finished_job_does_not_change_the_step_the_customer_opened(env):
     consent(bot)
     look = ai.check_item
     ai.item = Check("none")
-    ai.check_item = lambda photo: (press(bot, 1, "cmd:/me"), look(photo))[1]
+    ai.check_item = lambda photo, want="": (press(bot, 1, "cmd:/me"), look(photo))[1]
     try_on(bot)
     send(bot, "g2")
     assert db.user(1)["person_file"] == "g2"

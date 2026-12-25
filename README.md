@@ -22,6 +22,9 @@ Before the expensive picture, each photo is looked at (`ai/first_look.py`, `bot/
 2. One question to the vision model per photo. **Refused**: nobody or several people, maybe a minor, nudity, not a wearable item, underwear. **Advice**: the person is cut off, turned away, covered or far away; the item is one of several, cut off, folded or unclear.
 
 - Advice says what is wrong and how to fix it, with a button to go on with the same photo. The button skips the advice only, never a refusal. A try-on stopped by advice gives the money back.
+- An item for the legs or feet (trousers, a dress, shoes) on a photo that ends at the waist or hips: we advise a full-length photo before making anything.
+- An outfit of several pieces: the bot asks which one, with buttons for the top, the trousers or skirt, or all of it (`PIECES` in `ai/prompts.py`). Only that piece is shown to the model, asked for and checked. Answering accepts nothing: a poor picture is still refunded.
+- Both were asked about 9 people and 8 garments on 2026-12-25 for 2,681 toman: all right, with one long parka called an item for the legs.
 - **Whoever goes on after the warning pays for the picture, good or not** (the owner's rule). The warning says so before the button is pressed. Only a broken frame, new bare skin or a failure on our side still gives the money back, because then no picture is sent.
 - The person is looked at once, on arrival, and the answer is kept with the photo. At most 10 a day per account; after that, or when the look fails, the customer goes on and the job looks.
 - After 10 minutes the garment button asks for the person first.
@@ -65,7 +68,8 @@ Gifts are not in AvalAI's `remaining_irt`, only in `total_unit`; a package count
 
 ## Shops
 
-- Admin: `/newshop CODE OWNER_ID NAME` (the owner gets their id with `/id`), `/shops`, `/payout CODE TOMAN` (records a transfer made by hand; Bale documents no payout API).
+- Admin: `/newshop [CODE] PHONE NAME`, `/shops`, `/payout CODE TOMAN` (records a transfer made by hand; Bale documents no payout API). The panel also takes a contact card, or a forwarded post for the name and then asks for the number.
+- A shop is made for a phone number and belongs to whoever proves it with the contact button, now or later. Opening the link makes nobody the owner, and the number is not in the link. One shop per number. A wrong number cannot be changed in the bot: check it in the answer.
 - Shop owner: `/shop` shows the links `https://ble.ir/<bot>?start=CODE` and `https://t.me/<bot>?start=CODE`, referred users, commission due and the plan buttons.
 - Commission: `COMMISSION_PERCENT` of every wallet top-up a referred user pays, for `COMMISSION_DAYS`; spending it or admin-gifted credit earns nothing. New users only, first link wins. This is per phone number: a Bale customer who opens a shop link in Telegram is not new. An owner earns nothing from their own top-ups.
 - Plan: 30 days of try-ons (`SHOP_PLANS`) that the shop's customers use for free, `SHOP_USER_LIMIT` each.
@@ -126,7 +130,7 @@ The same photo and shirt with `CUT_BODY`, made twice on 2026-12-25 (about 10,100
 The vision step with the questions of 2026-12-25 (about 355 toman): it found the lost legs and the moved hand in that day's bad picture, the watch in both new ones, and the trousers and hands in the second; 4 of 4 good pictures passed. It wrote that the shirt was open and the shop's closed, yet judged "same", so the code compares those two answers itself.
 Eight harder pairs from Wikimedia Commons on 2026-12-25 (`results/challenge-2026-12-25/`, not in git): with the code of commit b6298bf, 4 could be sent, 2 were rightly refused twice, and 2 were refused once before the budget ended. After the changes to the item's frame and the covered face, the four that had failed were made again: 3 could be sent. The four that were good before were not made again.
 
-Known weak spots: a shirt that was tucked in is sometimes shown hanging out, and clothes much wider than the body would be cut at the edge of the view. An open jacket can bring along the shirt that the other person wore under it. A whole outfit on a photo that ends at the hips fails: the body shrinks to show it all (refused, money back).
+Known weak spots: a shirt that was tucked in is sometimes shown hanging out, and clothes much wider than the body would be cut at the edge of the view. An open jacket can bring along the shirt that the other person wore under it. A whole outfit on a photo that ends at the hips fails, so we now advise against it first: the body shrinks to show it all (refused, money back).
 
 ## Alerts to the admin
 
@@ -137,13 +141,13 @@ Known weak spots: a shirt that was tucked in is sometimes shown hanging out, and
 ## NOT verified yet (needs your keys, I could not run these)
 
 - The last wording of `TRY_ON_PROMPT` point 4 and of `CORRECTIONS` (2026-12-25), written after the two pictures below: do the invented watch and the opened shirt stay away? How often legs are still lost: ten pairs are too few to say. AvalAI wants more on a key than a picture costs: it refused one with 0.09 USD (about 26,000 toman), so `AVALAI_MIN_CREDIT=15000` is probably too low.
-- Which item is meant when someone wears several: the AI chooses, and not always the same. Skin colour (`tone`) and `bare2` in the check: tested in code only, no such fault came up in the last pictures.
+- Pictures of one chosen piece of an outfit: only the questions were tested with real photos. Skin colour (`tone`) and `bare2` in the check: tested in code only, no such fault came up in the last pictures.
 - The first look, asked about 41 photos on 2026-12-25 for 4,786 toman (117 each): no false advice on 8 single people and 15 garments; right about 3 cut off people, a cut off garment, three garments side by side, two people, and garments sent as a person. One miss: a sheet with four pictures of one man counted as one person. Not tried: people seen from behind, crossed arms, folded clothes, and anyone but one man and one woman.
 - The two photo buttons and cancel, in the real messengers. An open step lives in memory: after a restart the next photo is asked about.
 - Other people, sitting or side-on poses, trousers, skirts, shoes and bags. Very wide clothes (an abaya) may be refused by mistake: look for `not good enough` in the log.
 - The box around the customer that the vision model reports: right on two photos of one standing man. A wrong box means a wrong view (see `body at` in the log).
 - That AvalAI accepts `generationConfig.imageConfig.aspectRatio` for this model (if it answers 400, the bot sends the request without it).
-- Bale: `reply_markup` in multipart and the wallet's real fee. An invoice, its checkout and the top-up worked live with the test token on 2026-12-24. Bale refuses test invoices to anyone but the bot's owner (403); `TEST_TOPUP=1` gives everyone free top-ups instead. The docs state no minimum or maximum invoice amount.
+- A payment with the real wallet token on the current code. Bale: `reply_markup` in multipart and the wallet's real fee. An invoice, its checkout and the top-up worked live with the test token on 2026-12-24. Bale refuses test invoices to anyone but the bot's owner (403); `TEST_TOPUP=1` gives everyone free top-ups instead. The docs state no minimum or maximum invoice amount.
 - Bad results: sending a photo to the admin and deleting it at once worked live in Bale on 2026-12-24. Deleting after 23 hours, and in Telegram, is from the docs only.
 - Worked live on the server on 2026-12-24: one whole try-on in Telegram through the gateway and the relay, with four AvalAI keys taking turns. Not seen live: a key that runs empty, and a customer who shares a bad result.
 - Telegram's rules say digital services sold in a bot must be paid in Telegram Stars. Whether the button to Bale is acceptable to them is not known.

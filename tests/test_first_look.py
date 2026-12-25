@@ -349,7 +349,7 @@ def test_a_photo_deleted_during_the_job_is_not_held(env):
     bot, bale, ai, db = paying(env)
     ai.item = Check(advice="cut")
     look = ai.check_item
-    ai.check_item = lambda photo: (say(bot, 1, "/delete"), look(photo))[1]
+    ai.check_item = lambda photo, want="": (say(bot, 1, "/delete"), look(photo))[1]
     try_on(bot)
     assert not bot._held and "anyway" not in str(choices(bale)) and db.user(1)["balance"] == 50_000
     assert bale.texts(1)[-1] == texts.WEAK_ITEM["cut"] + " " + texts.REFUNDED  # no word about a button that is not there

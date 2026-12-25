@@ -46,10 +46,12 @@ class Wallets(Base):
             seen = c.execute("SELECT user_id FROM phones WHERE phone=?", (phone,)).fetchone()
             if seen:
                 self._merge(c, mine["id"], seen["user_id"])
+                self._own_shops(c, seen["user_id"], phone)
                 return 0
             c.execute("INSERT INTO phones VALUES(?,?,?)", (phone, mine["id"], time.time()))
             c.execute("UPDATE users SET phone=?, phone_at=?, free=free+? WHERE id=?",
                       (phone, time.time(), self._free_trials, mine["id"]))
+            self._own_shops(c, mine["id"], phone)
             return self._free_trials
 
     def _merge(self, c, source: int, target: int) -> None:
@@ -62,6 +64,11 @@ class Wallets(Base):
                   (old["free"], old["balance"], old["blocked"], target))
         c.execute("DELETE FROM users WHERE id=?", (source,))
         self._drop_own_referral(c, target)
+
+    def _own_shops(self, c, owner: int, phone: str) -> None:
+        """Hand over the shops that were made for this number, now that it is proven."""
+        c.execute("UPDATE shops SET owner_id=? WHERE owner_phone=? AND owner_id=0", (owner, phone))
+        self._drop_own_referral(c, owner)
 
     @staticmethod
     def _drop_own_referral(c, owner: int) -> None:
