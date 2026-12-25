@@ -30,7 +30,8 @@ class Base:
         self.pool = ThreadPoolExecutor(max_workers=config.workers)
         self.quick = ThreadPoolExecutor(max_workers=1)  # first looks, which must not wait behind whole try-ons
         self._working: dict[int, str] = {}  # account -> the photo of the person in its open job
-        self._held = self.hub.held
+        self._held, self._unsorted = self.hub.held, self.hub.unsorted
+        self._waiting_for: dict[int, str] = {}  # account -> whose photo comes next: steps.PERSON or steps.ITEM
         self._looks, self._looks_day = Counter(), 0  # first looks per account today
         self._unbalanced: set[int] = set()  # wallets already reported
 

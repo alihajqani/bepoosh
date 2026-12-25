@@ -7,14 +7,14 @@ import time
 
 from .. import texts
 from ..accounts import platform_of
-from ..db.base import PERSON_TTL
 from .payments import Payments
 from .sharing import Sharing
+from .steps import CANCEL, Steps
 
 log = logging.getLogger("bepoosh")
 
 
-class Polling(Payments, Sharing):
+class Polling(Steps, Payments, Sharing):
     def handle(self, update: dict) -> None:
         raise NotImplementedError  # Bot decides what an update means
 
@@ -40,10 +40,10 @@ class Polling(Payments, Sharing):
         """Receive updates for ever. `interrupted`: accounts whose job was cut off by the last stop."""
         self.connect()
         for user_id in interrupted:
-            self._safe_send(user_id, texts.RESTARTED)
+            self._safe_send(user_id, texts.RESTARTED, self.next_step(user_id))
         for user_id in self.db.cut_off_looks():
             if platform_of(user_id) == self.platform and user_id not in interrupted:
-                self._safe_send(user_id, texts.GOT_PERSON)
+                self._safe_send(user_id, texts.GOT_PERSON, self.next_step(user_id) + [CANCEL])
         offset, last_cleanup, delay = self.db.offset(self.platform), 0.0, 1
         while True:
             if housekeeper:
@@ -102,9 +102,7 @@ class Polling(Payments, Sharing):
             self.db.forget_old_samples()
         except Exception:
             log.exception("old photos not forgotten")
-        for account, held in list(self._held.items()):
-            if time.time() - held.at > PERSON_TTL:
-                self._held.pop(account, None)
+        self.forget_unanswered()
 
     def housekeeping(self) -> None:
         unbalanced = set(self.db.unbalanced())

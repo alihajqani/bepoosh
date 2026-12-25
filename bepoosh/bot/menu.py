@@ -12,11 +12,11 @@ def button(text: str, data: str) -> dict:
 
 class Menu(Base):
     def menu_rows(self, user_id: int) -> list:
-        rows = [[texts.M_WALLET, texts.M_NEW_PHOTO], [texts.M_DELETE, texts.M_HELP]]
+        rows = [[texts.M_ME, texts.M_ITEM], [texts.M_WALLET, texts.M_DELETE], [texts.M_HELP]]
         extra = [texts.M_SHOP] if self.db.shops(user_id) else []
         if self.is_admin(user_id):
             extra.append(texts.M_PANEL)
-        return rows + [extra] if extra else rows
+        return rows[:-1] + [rows[-1] + extra]
 
     def keyboard(self, user_id: int) -> dict:
         return self.bottom_keyboard([[{"text": label} for label in row] for row in self.menu_rows(user_id)])

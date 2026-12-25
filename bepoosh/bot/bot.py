@@ -9,6 +9,7 @@ from .menu import button
 from .polling import Polling
 from .shops import Shops
 from .signup import Signup
+from .steps import ITEM, PERSON
 from .tryon import TryOns
 
 
@@ -74,12 +75,12 @@ class Bot(Polling, Signup, TryOns, Shops, AdminPanel):
             return None if args else self.api.send(user_id, texts.CODE_HELP)
         if command in ("/wallet", "/balance", "/buy"):
             return self.show_wallet(user_id)
-        if command in ("/me", "/delete"):
-            self.drop_held(user_id)
-        if command == "/me":
-            self.db.set_person(user_id, None)
-            return self.api.send(user_id, texts.PERSON_RESET, markup=self.keyboard(user_id))
+        if command in ("/me", "/item"):
+            return self.ask(user_id, PERSON if command == "/me" else ITEM)
+        if command == "/cancel":
+            return self.cancel(user_id)
         if command == "/delete":
+            self.close_steps(user_id)
             self.db.set_person(user_id, None)
             self.db.forget_samples(user_id)
             self.pool.submit(self.remove_shown)
@@ -87,7 +88,9 @@ class Bot(Polling, Signup, TryOns, Shops, AdminPanel):
         file_id = self._photo_id(msg)
         if file_id:
             return self.on_photo(user_id, file_id)
-        self.api.send(user_id, texts.ASK_PERSON if not user["person_file"] else texts.GOT_PERSON,
+        if user_id in self._waiting_for:
+            return self.ask(user_id, self._waiting_for[user_id])
+        self.api.send(user_id, texts.GOT_PERSON if user["person_file"] else texts.FIRST_STEP,
                       markup=self.keyboard(user_id))
 
     def on_callback(self, query: dict) -> None:
@@ -108,15 +111,15 @@ class Bot(Polling, Signup, TryOns, Shops, AdminPanel):
         if data == "accept":
             self.db.accept_terms(user_id)
             if user["phone"]:
-                self.api.send(user_id, texts.ACCEPTED)
+                self.api.send(user_id, texts.ACCEPTED, self.next_step(user_id))
             else:
                 self.ask_phone(user_id)
         elif data.startswith("anyway:"):
             self.go_on(user_id, data[7:])
-        elif data == "newme":
-            self.drop_held(user_id)
-            self.db.set_person(user_id, None)
-            self.api.send(user_id, texts.PERSON_RESET)
+        elif data == "newme" and user["phone"]:  # under results from before the two photo buttons
+            self.run_command(user_id, "/me", [], {})
+        elif data.startswith("which:"):
+            self.sort_photo(user_id, data[6:])
         elif data.startswith(("bad:", "share:", "noshare:")):
             self.sharing_button(user_id, data)
         elif data == "wallet":

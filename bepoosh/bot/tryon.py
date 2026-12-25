@@ -13,20 +13,21 @@ from .first_look import FirstLook, Held, known, read_check
 from .menu import button
 from .payments import Payments
 from .sharing import Sharing
+from .steps import CANCEL, ITEM, PERSON
 
 log = logging.getLogger("bepoosh")
 IMAGE_MIMES = {"image/jpeg", "image/png", "image/webp"}
 
 
 class Unusable(Exception):
-    """A photo we cannot work with; `notice` tells the person what to send instead."""
+    """A photo we cannot work with; `notice` tells the person what to send instead, `role` whose photo it was."""
 
-    def __init__(self, cause: Exception, notice: str):
+    def __init__(self, cause: Exception, notice: str, role: str):
         super().__init__(str(cause))
-        self.notice = notice
+        self.notice, self.role = notice, role
 
 
-class TryOns(Payments, Sharing, FirstLook):
+class TryOns(FirstLook, Payments, Sharing):
     @staticmethod
     def _photo_id(msg: dict) -> str | None:
         if msg.get("photo"):
@@ -36,14 +37,24 @@ class TryOns(Payments, Sharing, FirstLook):
         return document.get("file_id") if document.get("mime_type") in IMAGE_MIMES else None
 
     def on_photo(self, user_id: int, file_id: str) -> None:
+        role = self._waiting_for.get(user_id)
+        self.take(user_id, role, file_id) if role else self.ask_which(user_id, file_id)
+
+    def take(self, user_id: int, role: str, file_id: str) -> bool:
+        """Use a photo of a known kind. False if it could not be used now; then its step stays open."""
+        self._waiting_for.pop(user_id, None)
         self.drop_held(user_id)
+        if role == PERSON:
+            self.new_person(user_id, file_id)
+            return True
         user = self.db.user(user_id)
-        if user["person_file"]:
-            self.start(user_id, user["person_file"], file_id, read_check(user))
-            return
-        if user["person_at"]:  # it ran out, and this may well be a garment
-            self._safe_send(user_id, texts.EXPIRED, [[button(texts.BTN_NEW_PERSON, "newme")]])
-        self.new_person(user_id, file_id)
+        if not user["person_file"]:
+            self.ask(user_id, ITEM)  # says that the person comes first
+            return False
+        if self.start(user_id, user["person_file"], file_id, read_check(user)):
+            return True
+        self._waiting_for[user_id] = ITEM
+        return False
 
     def go_on(self, user_id: int, token: str) -> None:
         """The customer uses the photos we advised against, and pays for the picture, good or not.
@@ -52,8 +63,11 @@ class TryOns(Payments, Sharing, FirstLook):
         """
         held, user = self.held(user_id), self.db.user(user_id)
         if not held or held.token != token:
-            waiting = texts.GOT_PERSON if user["person_file"] else texts.ASK_PERSON
-            return self.api.send(user_id, texts.BUSY if user_id in self._working else waiting)
+            if user_id in self._working:
+                return self.api.send(user_id, texts.BUSY)
+            return self.api.send(user_id, texts.GOT_PERSON if user["person_file"] else texts.FIRST_STEP,
+                                 self.next_step(user_id))
+        self._waiting_for.pop(user_id, None)  # we had asked for a better photo
         if not held.garment and not held.check:  # tiny, dark or blurred: the AI has not seen it yet
             self.drop_held(user_id)
             return self.new_person(user_id, held.person, accept=True)
@@ -63,7 +77,7 @@ class TryOns(Payments, Sharing, FirstLook):
                 self.keep_check(user_id, held.person, held.check)
         if not held.garment:
             self.drop_held(user_id)
-            return self.api.send(user_id, texts.GOT_PERSON)
+            return self.api.send(user_id, texts.GOT_PERSON, self.next_step(user_id) + [CANCEL])
         if self.start(user_id, held.person, held.garment, held.check, accept=True):
             self.drop_held(user_id)
 
@@ -114,15 +128,15 @@ class TryOns(Payments, Sharing, FirstLook):
                     notice = self.receipt(job_id, user_id)
                     if not fitting.best:
                         notice = texts.WARNED_RESULT + "\n\n" + notice
-                    buttons = [[button(texts.BTN_NEW_PERSON, "newme")]]
                     self.watch_costs(fitting)
-                    buttons = self.bad_result_button(job_id, user_id, person_file, garment_file,
-                                                     self._photo_id(sent or {})) + buttons
+                    buttons = [[button(texts.M_ITEM, "cmd:/item"), button(texts.M_ME, "cmd:/me")]]
+                    buttons += self.bad_result_button(job_id, user_id, person_file, garment_file,
+                                                      self._photo_id(sent or {}))
             else:
                 status = "rejected"
                 reason, notice, buttons = self.rejection(user_id, person_file, garment_file, fitting)
         except Unusable as error:
-            reason, notice = str(error)[:300], error.notice
+            reason, notice, buttons = str(error)[:300], error.notice, self.ask_again(user_id, error.role)
             log.warning("job %s failed: %s", job_id, reason)
         except NotGood as error:
             reason, notice = str(error)[:300], texts.NOT_REAL_ENOUGH
@@ -142,7 +156,7 @@ class TryOns(Payments, Sharing, FirstLook):
         finally:
             if status != "done":
                 self.close(job_id, user_id, status, reason, fitting)
-        self._safe_send(user_id, notice, buttons)
+        self._safe_send(user_id, notice, buttons or self.next_step(user_id))
         if status == "done":
             self.maybe_offer_buy(user_id)
 
@@ -158,19 +172,19 @@ class TryOns(Payments, Sharing, FirstLook):
             if error.code not in (400, 404):
                 raise
             self.db.forget_person(user_id, person_file)
-            raise Unusable(error, texts.FILE_GONE) from error
+            raise Unusable(error, texts.FILE_GONE, PERSON) from error
         try:
             person = prepare(person)
         except BadImage as error:
             self.db.forget_person(user_id, person_file)
-            raise Unusable(error, texts.UNREADABLE + " " + texts.REFUNDED) from error
+            raise Unusable(error, texts.UNREADABLE + " " + texts.REFUNDED, PERSON) from error
         garment = self.api.download(garment_file)
         try:
             return person, prepare(garment)
         except BadImage as error:
-            raise Unusable(error, texts.BAD_PHOTO) from error
+            raise Unusable(error, texts.BAD_PHOTO, ITEM) from error
 
-    def rejection(self, user_id: int, person_file: str, garment_file: str, fitting: Fitting) -> tuple[str, str, list | None]:
+    def rejection(self, user_id: int, person_file: str, garment_file: str, fitting: Fitting) -> tuple[str, str, list]:
         """The first look stopped the job: the reason for our records, what the customer reads, and the buttons.
 
         A photo of the person that will not do is forgotten, so the next photo is taken as the new one.
@@ -180,6 +194,7 @@ class TryOns(Payments, Sharing, FirstLook):
         user = self.db.user(user_id)
         if about_person:
             self.db.forget_person(user_id, person_file)
+        buttons = self.ask_again(user_id, PERSON if about_person else ITEM)
         reason = f"{'person' if about_person else 'item'}: {check.advice if check.problem == 'ok' else check.problem}"
         if check.problem != "ok":
             notice = (texts.OWN_PROBLEMS if about_person else texts.GARMENT_PROBLEMS)[check.problem]
@@ -187,9 +202,9 @@ class TryOns(Payments, Sharing, FirstLook):
             notice = (texts.WEAK_PERSON if about_person else texts.WEAK_ITEM)[check.advice]
         else:
             notice = texts.better_person(check.advice, again=True) if about_person else texts.better_item(check.advice)
-            return reason, notice, self.hold(user_id, Held(person_file, user["person_at"], known(fitting.person),
-                                                           garment_file))
-        return reason, notice + " " + texts.REFUNDED, None
+            held = Held(person_file, user["person_at"], known(fitting.person), garment_file)
+            return reason, notice, self.hold(user_id, held) + buttons
+        return reason, notice + " " + texts.REFUNDED, buttons
 
     def receipt(self, job_id: int, user_id: int) -> str:
         user, job = self.db.user(user_id), self.db.job(job_id)

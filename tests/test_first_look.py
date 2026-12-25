@@ -11,7 +11,8 @@ from bepoosh.ai.photos import prepare
 from bepoosh.ai.provider import Provider
 from bepoosh.ai.replies import Check, Cost, ProviderError, TryOn
 from bepoosh.db import DB
-from helpers import SCRIPT, SEEN, FakeAI, consent, go_on, later, paying, photo, press, say, send, try_on
+from helpers import (SCRIPT, SEEN, FakeAI, choices, consent, go_on, later, paying, photo, press, say, send, send_item,
+                     send_me, try_on)
 
 BOX = (0.3, 0.1, 0.7, 0.9)
 
@@ -80,10 +81,10 @@ def test_a_good_photo_is_looked_at_once_and_praised(env):
     bot, bale, ai, db = env
     consent(bot)
     ai.person, ai.result = Check(box=BOX, cost=Cost(0.0003, 95)), TryOn(photo(), Cost(0.0347, 10_084))
-    send(bot, "p1")
+    send_me(bot, "p1")
     assert bale.texts(1)[-2:] == [texts.LOOKING, texts.PERSON_GOOD]
-    send(bot, "g1")
-    send(bot, "g2")
+    send_item(bot, "g1")
+    send_item(bot, "g2")
     assert ai.checked == ["person", "item", "item"] and len(bale.photos) == 2
     assert ai.asked_width and db.stats()["provider_cost_toman"] >= 95 + 2 * (95 + 10_084)  # nothing goes uncounted
 
@@ -93,8 +94,8 @@ def test_a_refused_person_hears_it_at_once_and_the_next_photo_is_again_the_perso
     bot, bale, ai, db = env
     consent(bot)
     ai.person = Check(problem, advice="cut")
-    send(bot, "p1")
-    assert bale.texts(1)[-1] == texts.OWN_PROBLEMS[problem] and not bale.sent[-1][2]
+    send_me(bot, "p1")
+    assert bale.texts(1)[-1] == texts.OWN_PROBLEMS[problem] and choices(bale) == ["cmd:/cancel"]
     ai.person = Check()
     send(bot, "g1")
     assert db.user(1)["person_file"] == "g1" and not bale.photos
@@ -104,11 +105,11 @@ def test_advice_comes_with_a_way_to_go_on(env):
     bot, bale, ai, db = env
     consent(bot)
     ai.person, ai.result = Check(advice="turned", box=BOX), TryOn(photo())
-    send(bot, "p1")
+    send_me(bot, "p1")
     assert bale.texts(1)[-1] == texts.better_person("turned") and db.user(1)["person_file"] is None
     press(bot, 1, go_on(bale))
     assert bale.texts(1)[-1] == texts.GOT_PERSON
-    send(bot, "g1")
+    send_item(bot, "g1")
     assert len(bale.photos) == 1 and ai.checked == ["person", "item"]  # neither asked nor paid for again
 
 
@@ -116,9 +117,9 @@ def test_a_better_photo_replaces_the_weak_one(env):
     bot, bale, ai, db = env
     consent(bot)
     ai.person = Check(advice="cut")
-    send(bot, "p1")
+    send_me(bot, "p1")
     old, ai.person = go_on(bale), Check()
-    send(bot, "g2")
+    send(bot, "g2")  # we asked for another one, so no button is needed
     press(bot, 1, old)  # an old button must not bring the weak photo back
     assert db.user(1)["person_file"] == "g2" and bale.texts(1)[-1] == texts.GOT_PERSON
 
@@ -127,7 +128,7 @@ def test_a_file_that_is_no_photo_is_refused_at_once(env):
     bot, bale, ai, db = env
     consent(bot)
     bale.files["p1"] = b"junk"
-    send(bot, "p1")
+    send_me(bot, "p1")
     assert bale.texts(1)[-1] == texts.UNREADABLE and db.user(1)["person_file"] is None and not ai.checked
 
 
@@ -136,7 +137,7 @@ def test_photos_without_a_try_on_stop_costing_after_ten_a_day(env):
     consent(bot)
     for _ in range(12):
         db.set_person(1, None)
-        send(bot, "p1")
+        send_me(bot, "p1")
     assert ai.checked == ["person"] * 10 and bale.texts(1)[-1] == texts.GOT_PERSON
 
 
@@ -154,13 +155,13 @@ def test_a_garment_sent_right_behind_the_person_gets_one_answer(env):
     assert texts.OWN_PROBLEMS["multiple"] not in bale.texts(1) and texts.PERSON_GOOD not in bale.texts(1)
 
 
-def test_a_slow_look_says_nothing_about_a_photo_that_was_replaced(env):
+def test_a_slow_look_says_nothing_about_a_photo_that_is_gone(env):
     bot, bale, ai, db = env
     consent(bot)
     waiting = []
     bot.quick = type("Later", (), {"submit": staticmethod(lambda fn, *a: waiting.append((fn, a)))})()
-    send(bot, "p1")
-    say(bot, 1, "/me")
+    send_me(bot, "p1")
+    say(bot, 1, "/delete")
     before = len(bale.sent)
     ai.person = Check(advice="cut")
     waiting[0][0](*waiting[0][1])
@@ -226,7 +227,7 @@ def test_advice_about_the_person_found_by_the_job(env):
     bot, bale, ai, db = paying(env)
     db.set_person(1, "p1")  # from before the first look existed, or it failed
     ai.person, ai.result = Check(advice="covered", box=BOX), TryOn(photo())
-    send(bot, "g1")
+    send_item(bot, "g1")
     assert ai.checked == ["person"] and db.user(1)["balance"] == 50_000 and db.user(1)["person_file"] is None
     assert bale.texts(1)[-1] == texts.better_person("covered", again=True)
     press(bot, 1, go_on(bale))
@@ -237,57 +238,51 @@ def test_delete_my_photo_forgets_the_weak_one_too(env):
     bot, bale, ai, db = env
     consent(bot)
     ai.person = Check(advice="cut")
-    send(bot, "p1")
+    send_me(bot, "p1")
     say(bot, 1, "/delete")
     press(bot, 1, go_on(bale))
-    assert db.user(1)["person_file"] is None and bale.texts(1)[-1] == texts.ASK_PERSON
+    assert db.user(1)["person_file"] is None and bale.texts(1)[-1] == texts.FIRST_STEP
 
 
 def test_held_photos_are_forgotten_after_ten_minutes(env, monkeypatch):
     bot, bale, ai, db = env
     consent(bot)
     ai.person = Check(advice="cut")
-    send(bot, "p1")
+    send_me(bot, "p1")
     bot.forget_photos()
     assert bot._held
     later(monkeypatch, 11 * 60)
     press(bot, 1, go_on(bale))  # too late, cleaned up or not
-    assert bale.texts(1)[-1] == texts.ASK_PERSON and db.user(1)["person_file"] is None
+    assert bale.texts(1)[-1] == texts.FIRST_STEP and db.user(1)["person_file"] is None
     bot.forget_photos()
     assert not bot._held
 
 
-def test_a_photo_after_ten_minutes_is_taken_as_the_person_and_the_customer_hears_it(env, monkeypatch):
-    """It may well be the next garment, so there is a button to put that right."""
+def test_after_ten_minutes_the_item_button_asks_for_the_person_first(env, monkeypatch):
     bot, bale, ai, db = env
     consent(bot)
     try_on(bot)
     later(monkeypatch, 11 * 60)
-    before = len(bale.sent)
-    send(bot, "g2")
-    new = bale.sent[before:]
-    assert [t for _, t, _ in new] == [texts.EXPIRED, texts.LOOKING, texts.PERSON_GOOD]
-    assert new[0][2][0][0]["callback_data"] == "newme" and len(bale.photos) == 1
-    press(bot, 1, "newme")
-    before = len(bale.sent)
+    press(bot, 1, "cmd:/item")
+    assert bale.texts(1)[-1] == texts.RAN_OUT + texts.ASK_PERSON
     send(bot, "p1")
-    assert texts.EXPIRED not in [t for _, t, _ in bale.sent[before:]]  # they know, they have just reset it
+    assert db.user(1)["person_file"] == "p1" and bale.texts(1)[-1] == texts.PERSON_GOOD
 
 
 def test_a_photo_that_expires_while_its_job_waits_is_not_looked_at_again(env, monkeypatch):
     bot, bale, ai, db = env
     consent(bot)
-    send(bot, "p1")
+    send_me(bot, "p1")
     waiting = []
     bot.pool = type("Later", (), {"submit": staticmethod(lambda fn, *a: waiting.append((fn, a)))})()
-    send(bot, "g1")
+    send_item(bot, "g1")
     later(monkeypatch, 11 * 60)
     waiting[0][0](*waiting[0][1])
     assert ai.checked == ["person", "item"] and len(bale.photos) == 1
 
 
 def test_customers_read_how_long_their_photo_stays():
-    assert all("۱۰ دقیقه" in text for text in (texts.WELCOME, texts.GOT_PERSON, texts.PERSON_GOOD, texts.EXPIRED))
+    assert all("۱۰ دقیقه" in text for text in (texts.WELCOME, texts.GOT_PERSON, texts.PERSON_GOOD, texts.RAN_OUT))
 
 
 # ---- the customer was warned and went on: the picture is sent and paid, good or not
@@ -323,21 +318,21 @@ def test_bare_skin_and_broken_pictures_are_not_sent_even_then(env, fault):
 def test_the_warning_on_arrival_counts_for_every_garment_after_it(env):
     bot, bale, ai, db = paying(env)
     ai.person = Check(advice="turned")
-    send(bot, "p1")
+    send_me(bot, "p1")
     press(bot, 1, go_on(bale))
     ai.flaw_list = [["body"], ["body"], ["body"], ["body"]]
-    send(bot, "g1")
-    send(bot, "g2")
+    send_item(bot, "g1")
+    send_item(bot, "g2")
     assert len(bale.photos) == 2 and db.user(1)["balance"] == 0
 
 
 def test_the_free_part_warns_too(env):
     bot, bale, ai, db = paying(env)
     bale.files["p1"] = dark(photo())
-    send(bot, "p1")
+    send_me(bot, "p1")
     press(bot, 1, go_on(bale))
     ai.flaw_list = [["body"], ["body"]]
-    send(bot, "g1")
+    send_item(bot, "g1")
     assert len(bale.photos) == 1 and db.user(1)["balance"] == 25_000
 
 
@@ -356,7 +351,7 @@ def test_a_photo_deleted_during_the_job_is_not_held(env):
     look = ai.check_item
     ai.check_item = lambda photo: (say(bot, 1, "/delete"), look(photo))[1]
     try_on(bot)
-    assert not bot._held and not bale.sent[-1][2] and db.user(1)["balance"] == 50_000
+    assert not bot._held and "anyway" not in str(choices(bale)) and db.user(1)["balance"] == 50_000
     assert bale.texts(1)[-1] == texts.WEAK_ITEM["cut"] + " " + texts.REFUNDED  # no word about a button that is not there
 
 
@@ -364,7 +359,7 @@ def test_a_weak_photo_used_anyway_is_still_checked_for_safety(env):
     bot, bale, ai, db = env
     consent(bot)
     bale.files["p1"] = blurred(photo())
-    send(bot, "p1")
+    send_me(bot, "p1")
     assert not ai.checked and bale.texts(1)[-1] == texts.better_person("blurry")
     ai.person = Check("minor")
     press(bot, 1, go_on(bale))
@@ -376,10 +371,10 @@ def test_a_weak_photo_used_anyway_is_not_advised_against_twice(env):
     bot, bale, ai, db = env
     consent(bot)
     bale.files["p1"], ai.person = dark(photo()), Check(advice="cut")
-    send(bot, "p1")
+    send_me(bot, "p1")
     press(bot, 1, go_on(bale))
     assert bale.texts(1)[-1] == texts.PERSON_GOOD and db.user(1)["person_file"] == "p1"
-    send(bot, "g1")
+    send_item(bot, "g1")
     assert len(bale.photos) == 1 and ai.checked == ["person", "item"]
 
 

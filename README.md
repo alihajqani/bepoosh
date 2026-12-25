@@ -7,7 +7,8 @@ Python 3.10+, only `requests` and `Pillow`. No local models, no GPU: every AI ca
 
 1. `/start`: terms (adult only, own photo only, no underwear, photos go to an AI provider, phone is kept). Nothing works before the user accepts.
    Then the user shares their phone with the contact button (Iranian mobile only). The free tries (`FREE_TRIALS`) are given once per number.
-2. First photo = the person. It is remembered for 10 minutes (`PERSON_TTL`; only the messenger's file id, never the picture) and looked at the moment it arrives (see "The first look"). Next photos = garments.
+2. Two buttons open the two steps (`bot/steps.py`): "send my photo" and "send the garment photo". Every step has a cancel button. A photo sent without a button is not refused: the bot asks whether it is the person or a garment. A step stays open when the bot asks for another photo (refused, weak, unreadable, no money yet).
+   The photo of the person is remembered for 10 minutes (`PERSON_TTL`; only the messenger's file id, never the picture) and looked at the moment it arrives (see "The first look").
 3. Per try-on: one free try or `PRICE_TOMAN` from the wallet is reserved, photos are downloaded, resized, stripped of EXIF/GPS, the garment gets its first look, then the image model makes the result.
    Any failure or rejection gives the money back. It is spent only after the photo is delivered.
    AvalAI's own `estimated_cost` (USD and toman) of every request is stored per job, so `/stats` shows real cost against income.
@@ -23,7 +24,7 @@ Before the expensive picture, each photo is looked at (`ai/first_look.py`, `bot/
 - Advice says what is wrong and how to fix it, with a button to go on with the same photo. The button skips the advice only, never a refusal. A try-on stopped by advice gives the money back.
 - **Whoever goes on after the warning pays for the picture, good or not** (the owner's rule). The warning says so before the button is pressed. Only a broken frame, new bare skin or a failure on our side still gives the money back, because then no picture is sent.
 - The person is looked at once, on arrival, and the answer is kept with the photo. At most 10 a day per account; after that, or when the look fails, the customer goes on and the job looks.
-- After 10 minutes the next photo is taken as a new photo of the person. It may well be a garment, so the bot says so and offers a button to put it right.
+- After 10 minutes the garment button asks for the person first.
 - The cost of looks on arrival is in `provider_cost_toman` of `/stats`, not in the cost of a job.
 
 ## A server that cannot reach Telegram
@@ -129,6 +130,7 @@ Known weak spots: a shirt that was tucked in is sometimes shown hanging out, and
 ## NOT verified yet (needs your keys, I could not run these)
 
 - The first look, asked about 41 photos on 2026-12-25 for 4,786 toman (117 each): no false advice on 8 single people and 15 garments; right about 3 cut off people, a cut off garment, three garments side by side, two people, and garments sent as a person. One miss: a sheet with four pictures of one man counted as one person. Not tried: people seen from behind, crossed arms, folded clothes, and anyone but one man and one woman.
+- The two photo buttons and cancel, in the real messengers. An open step lives in memory: after a restart the next photo is asked about.
 - Other people, sitting or side-on poses, trousers, skirts, shoes and bags. Very wide clothes (an abaya) may be refused by mistake: look for `not good enough` in the log.
 - The box around the customer that the vision model reports: right on two photos of one standing man. A wrong box means a wrong view (see `body at` in the log).
 - That AvalAI accepts `generationConfig.imageConfig.aspectRatio` for this model (if it answers 400, the bot sends the request without it).
@@ -158,6 +160,7 @@ bepoosh/
     polling.py       receiving updates, retries, hourly housekeeping
     signup.py        terms and phone number
     menu.py          buttons
+    steps.py         the two photo buttons, cancel, and a photo that came without a button
     first_look.py    the customer's photo on arrival, going on against our advice
     tryon.py         the job, from a garment photo to the picture or the refund
     sharing.py       a bad result: permission, reward, showing the admin, deleting after a day

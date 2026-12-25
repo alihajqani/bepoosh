@@ -1,5 +1,5 @@
 from bepoosh import texts
-from helpers import ADMIN, accept, consent, msg, press, say
+from helpers import ADMIN, accept, consent, msg, press, say, send_me
 
 
 def test_menu_has_bottom_and_inline_buttons_and_both_work(env):
@@ -11,7 +11,7 @@ def test_menu_has_bottom_and_inline_buttons_and_both_work(env):
     assert texts.M_PANEL not in keyboard and "/delete" not in texts.HELP
     say(bot, 1, texts.M_WALLET)
     assert "topup:0" in str(bale.sent[-1][2])
-    bot.handle({"message": msg(1, photo="p1")})
+    send_me(bot, "p1")
     press(bot, 1, "cmd:/delete")
     assert db.user(1)["person_file"] is None
 
@@ -83,6 +83,7 @@ def test_new_shop_from_a_forwarded_message(env):
 def test_forwarded_photo_outside_the_panel_is_still_a_photo(env):
     bot, bale, ai, db = env
     consent(bot, ADMIN)
+    press(bot, ADMIN, "cmd:/me")
     bot.handle({"message": msg(ADMIN, photo="p1", forward_from={"id": 77, "first_name": "x"})})
     assert db.user(ADMIN)["person_file"] == "p1" and not db.shops()
 

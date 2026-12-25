@@ -204,12 +204,29 @@ def top_up(bot, db, user=1, index=0, charge="ch1"):
 
 
 def try_on(bot, user=1, person="p1", garment="g1"):
-    bot.handle({"message": msg(user, photo=person)})
-    bot.handle({"message": msg(user, photo=garment)})
+    send_me(bot, person, user)
+    send_item(bot, garment, user)
 
 
 def send(bot, name, user=1):
+    """Only the photo, without a button before it."""
     bot.handle({"message": msg(user, photo=name)})
+
+
+def send_me(bot, name="p1", user=1):
+    press(bot, user, "cmd:/me")
+    send(bot, name, user)
+
+
+def send_item(bot, name="g1", user=1):
+    press(bot, user, "cmd:/item")
+    send(bot, name, user)
+
+
+def choices(bale, user=1):
+    """The data of every button under the last message to this user."""
+    rows = [rows for chat, _, rows in bale.sent if chat == user][-1]
+    return [b.get("callback_data") for row in rows or [] for b in row]
 
 
 def go_on(bale):

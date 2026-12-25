@@ -2,7 +2,7 @@ import sqlite3
 
 from bepoosh.db import DB
 from bepoosh.db.schema import SCHEMA
-from helpers import ADMIN, accept, consent, msg, paid, share_phone, top_up, try_on
+from helpers import ADMIN, accept, consent, msg, paid, send_item, share_phone, top_up, try_on
 
 OWNER = 50
 
@@ -43,7 +43,7 @@ def test_commission_on_top_up_not_on_spending_and_payout_capped(env):
     assert earned > 0 and db.shop_report("myshop") == {
         "users": 1, "sponsored": 0, "earned": earned, "paid": 0, "due": earned}
     for garment in ("g2", "g1", "g2"):  # two free tries, then one paid
-        bot.handle({"message": msg(1, photo=garment)})
+        send_item(bot, garment)
     assert db.shop_report("myshop")["earned"] == earned
     assert db.stats()["commission_due_toman"] == earned
     bot.handle({"message": msg(ADMIN, f"/payout myshop {earned + 1}")})
@@ -75,9 +75,9 @@ def test_plan_pays_for_customers_up_to_the_limit_and_refunds_quota(env):
     arrive(bot, 1)
     try_on(bot)
     for garment in ("g2", "g1"):
-        bot.handle({"message": msg(1, photo=garment)})
+        send_item(bot, garment)
     assert db.shop("myshop")["quota"] == 97 and db.user(1)["free"] == 2  # own free try untouched
-    bot.handle({"message": msg(1, photo="g2")})  # over the per-customer limit: own free try
+    send_item(bot, "g2")  # over the per-customer limit: own free try
     assert db.shop("myshop")["quota"] == 97 and db.user(1)["free"] == 1
     arrive(bot, 2)
     bale.photo_error = Exception("boom")

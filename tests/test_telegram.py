@@ -11,7 +11,8 @@ from bepoosh.bot.signup import iran_mobile
 from bepoosh.config import Config
 from bepoosh.db import DB
 from bepoosh.messenger import Hub, MessengerError
-from helpers import ADMIN, FakeMessenger, Stop, accept, inline, msg, photo, press, share_phone, top_up, try_on
+from helpers import (ADMIN, FakeMessenger, Stop, accept, inline, msg, photo, press, send_item, send_me, share_phone,
+                     top_up, try_on)
 
 PHONE = "+98 912 345 6789"
 TG_ADMIN = 888
@@ -72,8 +73,8 @@ def test_top_up_on_bale_is_spent_on_telegram(both, first_form, second_form):
     join(telegram, 70, second_form)
     assert db.user(tg(70))["balance"] == 50_000 and db.user(tg(70))["free"] == 2  # no second set of free tries
     try_on(telegram, 70)
-    telegram.handle({"message": msg(70, photo="g2")})
-    telegram.handle({"message": msg(70, photo="g1")})  # free tries are used: this one is paid
+    send_item(telegram, "g2", 70)
+    send_item(telegram, "g1", 70)  # free tries are used: this one is paid
     assert len(telegram.api.photos) == 3 and not bale.api.photos
     assert db.user(1)["balance"] == db.user(tg(70))["balance"] == 25_000
     assert db.unbalanced() == []
@@ -112,12 +113,12 @@ def test_payment_and_block_from_before_the_phone_move_along(both):
 def test_photos_and_terms_belong_to_one_messenger(both):
     bale, telegram, db = both
     join(bale, 1)
-    bale.handle({"message": msg(1, photo="p1")})
+    send_me(bale, "p1")
     telegram.handle({"message": msg(70, "/start")})
     assert db.user(tg(70))["consent_at"] is None
     join(telegram, 70)
     assert db.user(tg(70))["person_file"] is None  # a Bale file id means nothing to Telegram
-    telegram.handle({"message": msg(70, photo="g1")})
+    send_item(telegram, "g1", 70)
     telegram.handle({"message": msg(70, "/delete")})
     assert db.user(1)["person_file"] == "p1"
 

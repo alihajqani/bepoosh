@@ -17,8 +17,8 @@ from ..ai.photos import BadImage, prepare
 from ..ai.replies import Check, ProviderError
 from ..db.base import PERSON_TTL, day_start
 from ..messenger import MessengerError
-from .base import Base
 from .menu import button
+from .steps import CANCEL, PERSON, Steps
 
 log = logging.getLogger("bepoosh")
 LOOKS_PER_DAY = 10  # paid looks per account for photos that may never become a try-on; after that only the job looks
@@ -34,12 +34,12 @@ class Held:
     token: str = field(default_factory=lambda: secrets.token_hex(4))
 
 
-class FirstLook(Base):
+class FirstLook(Steps):
     def new_person(self, user_id: int, file_id: str, accept: bool = False) -> None:
         """Remember the photo at once, so that a garment sent right behind it finds it, then look at it."""
         self.db.set_person(user_id, file_id)
         if not self.may_look(user_id):
-            return self.api.send(user_id, texts.GOT_PERSON)
+            return self.api.send(user_id, texts.GOT_PERSON, self.next_step(user_id) + [CANCEL])
         self._safe_send(user_id, texts.LOOKING)
         self.quick.submit(self.look, user_id, file_id, accept)
 
@@ -60,7 +60,7 @@ class FirstLook(Base):
         """Runs in a worker thread."""
         if not self.waiting_for_look(user_id, file_id):
             return
-        check, notice, buttons = None, texts.GOT_PERSON, None
+        check, notice, buttons = None, texts.GOT_PERSON, []
         try:
             check = look_at_person(self.ai, prepare(self.api.download(file_id)), accept)
             self.db.add_look_cost(check.cost.toman)
@@ -87,6 +87,9 @@ class FirstLook(Base):
             notice = texts.OWN_PROBLEMS[check.problem]
         if notice not in (texts.GOT_PERSON, texts.PERSON_GOOD):
             self.db.forget_person(user_id, file_id)
+            buttons += self.ask_again(user_id, PERSON)
+        else:
+            buttons = self.next_step(user_id) + [CANCEL]
         self._safe_send(user_id, notice, buttons)
 
     def keep_check(self, user_id: int, file_id: str, check: Check) -> None:

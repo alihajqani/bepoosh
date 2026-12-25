@@ -13,8 +13,8 @@ from bepoosh.ai.replies import Check, Cost, ProviderError, TryOn
 from bepoosh.bot import run_all
 from bepoosh.config import load
 from bepoosh.messenger import MessengerError
-from helpers import (ADMIN, Stop, consent, go_on, jpeg, later, msg, paid, paying, press, ready, reserve, send, top_up,
-                     try_on)
+from helpers import (ADMIN, Stop, choices, consent, go_on, jpeg, later, msg, paid, paying, press, ready, reserve, send_item,
+                     send_me, top_up, try_on)
 
 
 def run_batches(bot, *batches):
@@ -168,9 +168,9 @@ def test_wallets_add_up_through_every_kind_of_movement(env):
     db.grant(1, toman=25_000)
     try_on(bot)  # free
     for garment in ("g2", "g1"):  # free, then paid
-        bot.handle({"message": msg(1, photo=garment)})
+        send_item(bot, garment)
     bale.photo_error = MessengerError("sendPhoto", 500, "boom")
-    bot.handle({"message": msg(1, photo="g2")})  # refunded
+    send_item(bot, "g2")  # refunded
     assert db.unbalanced() == []
     assert db.reserve(1, 50, 30, 25_000)[0] and db.unbalanced() == []  # still running: already charged
 
@@ -252,7 +252,7 @@ def test_waiting_time_is_honest_when_others_are_ahead(env):
     for user in range(2, 7):  # five others are being served
         ready(db, user)
         assert reserve(db, user)[0]
-    bot.handle({"message": msg(1, photo="g2")})
+    send_item(bot, "g2")
     assert texts.working(3) in bale.texts(1) and "۳ دقیقه" in texts.working(3)
 
 
@@ -325,11 +325,11 @@ def test_a_failed_look_never_stops_the_customer(env, error):
     bot, bale, ai, db = env
     consent(bot)
     ai.error = error
-    send(bot, "p1")
+    send_me(bot, "p1")
     assert bale.texts(1)[-1] == texts.GOT_PERSON and db.user(1)["person_file"] == "p1"
     assert bool(bale.texts(ADMIN)) == (getattr(error, "kind", "") == "account")
     ai.error = None
-    send(bot, "g1")
+    send_item(bot, "g1")
     assert ai.checked == ["person", "person", "item"] and len(bale.photos) == 1  # the job makes up for it
 
 
@@ -338,7 +338,7 @@ def test_a_lost_download_never_stops_the_customer(env):
     consent(bot)
     real = bale.download
     bale.download = lambda f: (_ for _ in ()).throw(MessengerError("download", 0, "ConnectionError"))
-    send(bot, "p1")
+    send_me(bot, "p1")
     assert bale.texts(1)[-1] == texts.GOT_PERSON and db.user(1)["person_file"] == "p1"
     bale.download = real
 
@@ -357,7 +357,7 @@ def test_a_broken_photo_of_the_person_found_by_the_job_is_forgotten(env):
     bot, bale, ai, db = paying(env)
     bale.files["p1"] = b"junk"
     db.set_person(1, "p1")
-    send(bot, "g1")
+    send_item(bot, "g1")
     assert db.user(1)["person_file"] is None and db.user(1)["balance"] == 50_000
     assert bale.texts(1)[-1] == texts.UNREADABLE + " " + texts.REFUNDED
 
@@ -367,12 +367,13 @@ def test_a_restart_during_the_first_look_does_not_leave_the_customer_waiting(env
     for user in (1, 2, 3):
         consent(bot, user)
     bot.quick = type("Killed", (), {"submit": staticmethod(lambda fn, *a: None)})()
-    send(bot, "p1", 1)
+    send_me(bot, "p1", 1)
     db.set_person(2, "g1")
     db.keep_check(2, "g1", "null")  # had its answer before the restart
     before = len(bale.sent)
     run_batches(bot)
-    assert bale.sent[before:] == [(1, texts.GOT_PERSON, None)]
+    assert [(chat, text) for chat, text, _ in bale.sent[before:]] == [(1, texts.GOT_PERSON)]
+    assert choices(bale) == ["cmd:/item", "cmd:/cancel"]
 
 
 def test_the_end_of_a_job_does_not_hide_the_next_one(env):
@@ -387,7 +388,7 @@ def test_the_end_of_a_job_does_not_hide_the_next_one(env):
 def test_photos_are_forgotten_within_a_minute_or_so_not_at_the_hourly_cleaning(env, monkeypatch):
     bot, bale, ai, db = env
     consent(bot)
-    send(bot, "p1")
+    send_me(bot, "p1")
 
     def updates(offset, calls=[]):
         calls.append(1)
