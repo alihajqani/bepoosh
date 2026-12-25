@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 
 from .first_look import look_at_item, look_at_person
-from .framing import View
+from .framing import View, hide_face
 from .provider import Provider
 from .quality import FLAWS, NEVER, serious
 from .replies import Check, Cost, ProviderError, TryOn
@@ -45,6 +45,7 @@ class Fitting:
             return False
         self.item = look_at_item(self._ai, garment, accept)
         self.cost += self.item.cost
+        self._garment = hide_face(garment, self.item.face)
         return self.item.fine
 
     def make(self) -> bytes:
@@ -55,7 +56,7 @@ class Fitting:
         warned = self.person.warned or self.item.warned
         while self.made < PICTURES:
             try:
-                result = self._ai.try_on(view.photo, self._garment, view.body, self.item.box, faults)
+                result = self._ai.try_on(view.photo, self._garment, view.body, self.item, faults)
             except ProviderError as error:
                 if not self.sent:
                     raise

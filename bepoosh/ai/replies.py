@@ -39,6 +39,8 @@ class Check:
     advice: str = ""  # it can be used, but a better photo would give a better picture
     box: Box | None = None  # where the person or the garment is: left, top, right, bottom (0-1), if known
     cost: Cost = Cost()
+    worn: bool = False  # the item is on another person
+    face: Box | None = None  # that person's face, to be covered
     warned: bool = False  # the customer heard our advice and went on: they get and pay for the picture, good or not
 
     @property
@@ -72,14 +74,17 @@ def read_json(text: str) -> dict:
         return {}
 
 
-def parse_box(box) -> Box | None:
-    """[ymin, xmin, ymax, xmax] scaled 0-1000 as (left, top, right, bottom) 0-1, or None if it makes no sense."""
+def parse_box(box, width: float = 0.05, height: float = 0.1) -> Box | None:
+    """[ymin, xmin, ymax, xmax] scaled 0-1000 as (left, top, right, bottom) 0-1.
+
+    None if it makes no sense or is smaller than `width` x `height`.
+    """
     try:
         top, left, bottom, right = (float(v) / 1000 for v in box)
     except (TypeError, ValueError):
         return None
     inside = min(top, left) >= 0 and max(bottom, right) <= 1
-    return (left, top, right, bottom) if inside and right - left >= 0.05 and bottom - top >= 0.1 else None
+    return (left, top, right, bottom) if inside and right - left >= width and bottom - top >= height else None
 
 
 def parse_check(text: str, kind: str) -> Check:
@@ -89,7 +94,8 @@ def parse_check(text: str, kind: str) -> Check:
     if not isinstance(problem, str) or problem != "ok" and problem not in PROBLEMS[kind]:
         raise ProviderError("bad", "check reply not understood")
     known = isinstance(advice, str) and advice in ADVICE[kind]
-    return Check(problem, advice if known else "", parse_box(data.get("box")))
+    return Check(problem, advice if known else "", parse_box(data.get("box")), worn=data.get("worn") == "yes",
+                 face=parse_box(data.get("face"), 0.01, 0.01))
 
 
 def parse_image(reply: dict) -> bytes:

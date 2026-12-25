@@ -19,7 +19,8 @@ hand in a pocket stays in the pocket. No zoom, crop or new angle.
 4. KEEP IDENTICAL: face, expression, hair, skin, hands, all that is held or worn besides the item, with its colour, \
 background and light. Add nothing that image 1 does not show: bare wrists stay bare.
 5. COPY THE ITEM: exact colours, as muted or as bright as in image 2, pattern and its scale, collar, buttons, pockets, sleeve length, hem and its own \
-labels. Closed stays closed, open stays open. Fully replace the old clothes where the item covers them. \
+labels. Closed stays closed, open stays open: under an open one the old top of image 1 shows, never bare skin. \
+Fully replace the old clothes where the item covers them. \
 Nothing of the old top may remain or shape the new one: no second collar, lapel, zip, flap, hood, quilting or layer. \
 The item has exactly the collar, the front edge and the rows of buttons that image 2 shows, and no more.
 6. WEAR IT THE SAME WAY. If the old top was tucked in, tuck the new one in and keep the belt visible; if it hung \
@@ -32,7 +33,13 @@ the item."""
 # Added when the photo ends before the feet. On 2026-12-25 a photo cut at the hips came back as a shirt above the grass.
 CUT_BODY = """ABOUT THIS PHOTO: the bottom edge of image 1 cuts through the person. In your photo too, the body \
 reaches the bottom edge, just as wide. If the item ends above that edge, the trousers or skirt of image 1 go on below \
-it, down to the edge. Background never shows under the item."""
+it, down to the edge. Background never shows under the item. If the item is longer than that, the edge cuts it off: \
+never zoom out to show more of the item or of the person."""
+
+# Added when the item's photo shows someone wearing it. On 2026-12-25 their face, hands and skin colour came along.
+WORN_ITEM = """ABOUT IMAGE 2: another person wears the item there. Take only the item. Nothing of that person may appear \
+in your photo: no face, hair, hands, arms, tattoos, pose, bag, shoes or other clothes. Where the item leaves the \
+customer's skin bare, it has the colour of the customer's own face and hands."""
 
 # Added to the second try, by the fault that the first one had (`quality.FLAWS`).
 CORRECTIONS = {
@@ -45,16 +52,22 @@ CORRECTIONS = {
     "face": "The face was no longer the same person. Do not touch the face or hair.",
     "framing": "The photo had another crop, shape or zoom. Keep the frame of image 1.",
     "skin": "Skin was bare that is covered in image 1. Keep it covered.",
+    "tone": "The skin had another colour. All skin has the colour of the face in image 1.",
     "item": "The item did not look like image 2. Copy its colours, pattern, collar and length, and close it if it is "
             "closed there.",
 }
 
 
-def try_on_prompt(body: Box | None, faults: Sequence[str] = ()) -> str:
-    """`body`: where the person is in image 1. `faults`: what was wrong with the picture before this one."""
+def try_on_prompt(body: Box | None, faults: Sequence[str] = (), worn: bool = False) -> str:
+    """`body`: where the person is in image 1. `faults`: what was wrong with the picture before this one.
+
+    `worn`: image 2 shows another person in the item.
+    """
     parts = [TRY_ON_PROMPT]
     if body and body[3] >= 0.97:
         parts.append(CUT_BODY)
+    if worn:
+        parts.append(WORN_ITEM)
     if faults:
         wrong = dict.fromkeys(fault.split()[0] for fault in faults)
         parts.append("AN EARLIER TRY WAS REFUSED. Do not repeat this:\n" +
@@ -87,7 +100,8 @@ ITEM_PROMPT = (
     "You check photos for a clothes try-on service. The image should show a garment or fashion accessory to try on. "
     "Reply with JSON only, no prose: "
     '{"garment": one of "ok","none","underwear","explicit", '
-    '"photo": one of "good","several","cut","covered","unclear", "box": [ymin,xmin,ymax,xmax]}. '
+    '"photo": one of "good","several","cut","covered","unclear", "box": [ymin,xmin,ymax,xmax], '
+    '"worn": "yes" or "no", "face": [ymin,xmin,ymax,xmax] or null}. '
     'garment: "ok" = clothing, shoes, bag, hat, glasses or jewellery; "none" = not a wearable item; '
     '"underwear" = underwear, lingerie, swimwear or similar; "explicit" = nudity or sexual content. '
     'photo: "good" = the shape and details of the item can be seen. Worn by a model, on a hanger or mannequin, or '
@@ -98,7 +112,10 @@ ITEM_PROMPT = (
     '"unclear" = so blurred, dark or small that its details cannot be seen. '
     "When unsure about photo, answer good. "
     "box: a box, scaled 0-1000, around the garment itself, without the hanger, wall or a person's head; null if "
-    "there is none."
+    "there is none. "
+    "worn: yes if a real person wears or holds it. "
+    "face: a box, scaled 0-1000, around that person's face, from the forehead to the chin and from ear to ear; null if "
+    "no face is visible, or if the item itself is worn on the head or face, such as a hat, scarf, glasses or earrings."
 )
 
 # Its answers are read by quality.FLAWS.
@@ -113,8 +130,10 @@ QUALITY_PROMPT = (
     '"hands1":"where each hand is in image 1","hands2":"where each hand is in image 2",'
     '"front2":"is the front of the worn item closed, open or without an opening","front3":"the same for image 3",'
     '"rest1":"other clothes with their colours, and things worn or held, in image 1","rest2":"the same for image 2",'
+    '"bare2":"body parts that are bare in image 2 but covered in image 1, such as arms, chest or belly, or none",'
     '"body":"same"|"changed","parts":"same"|"changed","pose":"same"|"changed","objects":"same"|"changed",'
-    '"face":"same"|"changed","framing":"same"|"changed","skin":"same"|"changed","item":"same"|"changed","why":"max 12 words"}. '
+    '"face":"same"|"changed","framing":"same"|"changed","skin":"same"|"changed","tone":"same"|"changed",'
+    '"item":"same"|"changed","why":"max 12 words"}. '
     "body: shoulder and torso width compared with the head, and how far down the hands and hips are. "
     "parts: changed if a part of the person that image 1 shows, such as the hips, legs, an arm, a hand or the head, "
     "is gone in image 2 and background shows in its place, if the item floats without a body under it, or if there is "
@@ -125,6 +144,9 @@ QUALITY_PROMPT = (
     "framing: same crop and same size of the person in the frame. "
     "skin: changed if chest, belly, back or thighs are bare in image 2 but were covered in image 1, unless image 3 "
     "is an item that leaves them bare. Arms, hands, neck and lower legs never count: a short-sleeved item bares them. "
+    "tone: changed if the arms, hands or neck in image 2 are clearly darker or lighter than the face, unless they are "
+    "so in image 1. "
+    "face: changed too if any part of another person, such as the one who wears the item in image 3, is in image 2. "
     "item: changed if the worn item differs from image 3 in a way a buyer would notice: open instead of closed or "
     "closed instead of open, a second collar or layer, an extra row of buttons, another colour or pattern."
 )

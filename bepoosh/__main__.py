@@ -9,7 +9,7 @@ from pathlib import Path
 from . import config
 from .accounts import TELEGRAM
 from .ai.first_look import weak_spot
-from .ai.framing import View
+from .ai.framing import View, hide_face
 from .ai.photos import prepare
 from .ai.provider import Provider
 from .ai.replies import ProviderError
@@ -37,8 +37,8 @@ def try_files(person: str, garment: str, out: str) -> int:
             print(f"{name}: {check.problem}, advice: {check.advice or weak_spot(photo) or 'none'}, box: {check.box}")
         if "ok" != body.problem or "ok" != item.problem:
             return 1
-        view = View(p, body.box)
-        result = ai.try_on(view.photo, g, view.body, item.box)
+        view, g = View(p, body.box), hide_face(g, item.face)
+        result = ai.try_on(view.photo, g, view.body, item)
         Path(out).write_bytes(view.put_back(result.image))
         found, extra = ai.flaws(view.photo, result.image, g, view.body)
         print("quality:", ", ".join(found) or "nothing wrong found")

@@ -11,6 +11,7 @@ from .photos import MAX_SIDE, RATIOS, BadImage, Box, shape_of, to_jpeg
 log = logging.getLogger("bepoosh")
 MAX_RESULT = 2560  # longest side of the finished photo
 ITEM_SIDE = 2560  # longest side of the item's frame: large, or a small item loses its collar and buttons
+ITEM_SHAPES = (1, 3 / 4)  # width : height of that frame
 MIN_ITEM = 0.25  # an item narrower than this part of the frame would lose its details
 
 
@@ -94,13 +95,25 @@ def trim(picture: Image.Image) -> Image.Image:
                          min(picture.width, box[2] + edge), min(picture.height, box[3] + edge)))
 
 
+def hide_face(item: bytes, face: Box | None) -> bytes:
+    """The item's photo without the face of the person who wears it: it once ended up on the customer."""
+    if not face:
+        return item
+    picture = Image.open(io.BytesIO(item)).convert("RGB")
+    left, top, right, bottom = (v * side for v, side in zip(face, picture.size * 2))
+    ImageDraw.Draw(picture).ellipse((left, top, right, bottom), fill="white")
+    return to_jpeg(picture)
+
+
 def fit_item(item: bytes, person: bytes, body_width: float, place: Box | None = None) -> bytes:
-    """The item's photo on a white frame shaped like the person's photo, as wide as the person's body.
+    """The item's photo on a white frame, as wide in it as the body is in the person's photo.
 
     Shop photos fill their frame. Given one as it is, the model enlarges the body to meet the item halfway.
+    The frame must have another shape than the person's: over one of the same shape, the model may just lay the item.
     `place` is where the item is in its photo (0-1); without it only a plain border can be cut away.
     """
     picture, (width, height) = Image.open(io.BytesIO(item)), Image.open(io.BytesIO(person)).size
+    shape = max(ITEM_SHAPES, key=lambda s: abs(s - width / height))
     if place:
         left, top, right, bottom = place
         picture = picture.crop((round(max(0, left - 0.02) * picture.width), round(max(0, top - 0.02) * picture.height),
@@ -108,8 +121,7 @@ def fit_item(item: bytes, person: bytes, body_width: float, place: Box | None = 
                                 round(min(1, bottom + 0.02) * picture.height)))
     else:
         picture = trim(picture)
-    scale = ITEM_SIDE / max(width, height)
-    frame = Image.new("RGB", (round(width * scale), round(height * scale)), "white")
+    frame = Image.new("RGB", (round(ITEM_SIDE * shape), ITEM_SIDE), "white")
     scale = min(max(body_width, MIN_ITEM) * frame.width / picture.width, frame.height / picture.height)
     picture = picture.resize((round(picture.width * scale), round(picture.height * scale)), Image.LANCZOS)
     frame.paste(picture, ((frame.width - picture.width) // 2, (frame.height - picture.height) // 2))

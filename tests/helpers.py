@@ -97,7 +97,7 @@ class FakeAI:
         return answer
 
     def try_on(self, person, garment, body=None, item=None, faults=()):
-        self.asked_body, self.asked_item = body, item
+        self.asked_body, self.asked_item, self.given = body, item and item.box, garment
         self.told.append(list(faults))
         if self.error:
             raise self.error

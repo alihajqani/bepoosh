@@ -7,9 +7,9 @@ from PIL import Image, ImageDraw
 
 from bepoosh import texts
 from bepoosh.ai import quality
-from bepoosh.ai.framing import MAX_RESULT, View, fit_item, trim
+from bepoosh.ai.framing import MAX_RESULT, View, fit_item, hide_face, trim
 from bepoosh.ai.photos import BadImage, nearest_ratio
-from bepoosh.ai.prompts import CORRECTIONS, CUT_BODY, QUALITY_PROMPT, TRY_ON_PROMPT, try_on_prompt
+from bepoosh.ai.prompts import CORRECTIONS, CUT_BODY, QUALITY_PROMPT, TRY_ON_PROMPT, WORN_ITEM, try_on_prompt
 from bepoosh.ai.provider import Provider, data_url
 from bepoosh.ai.quality import flaws
 from bepoosh.ai.replies import Check, Cost, ProviderError, TryOn, parse_check
@@ -33,7 +33,7 @@ def reply(text):
     return {"choices": [{"message": {"content": text}}], "estimated_cost": {"unit": 0.001, "irt": 200}}
 
 
-SAME = json.dumps(dict.fromkeys(("body", "parts", "pose", "objects", "face", "framing", "skin", "item"), "same"))
+SAME = json.dumps(dict.fromkeys(("body", "parts", "pose", "objects", "face", "framing", "skin", "tone", "item"), "same"))
 
 
 # ---- what counts as bad ------------------------------------------------------------------
@@ -169,11 +169,13 @@ def painted(photo: bytes) -> tuple:
     return image.size, (right - left) / image.width, (bottom - top) / image.height
 
 
-def test_the_item_gets_the_frame_of_the_person_and_the_width_of_the_body():
-    size, width, height = painted(fit_item(jpeg((500, 700), "navy"), scene(), 0.30))
-    assert size[0] / size[1] == pytest.approx(600 / 800, abs=0.01)
-    assert width == pytest.approx(0.30, abs=0.01)
-    assert height == pytest.approx(0.30 * 700 / 500 * 600 / 800, abs=0.01)  # not stretched
+@pytest.mark.parametrize("size", [(600, 800), (720, 1280), (800, 800), (1280, 720)])
+def test_the_item_never_gets_the_frame_of_the_person(size):
+    """2026-12-25: with the same frame, the model laid the item's photo over the customer, face and hands included."""
+    (width, height), wide, high = painted(fit_item(jpeg((500, 700), "navy"), scene(size=size), 0.45))
+    assert abs(width / height - size[0] / size[1]) > 0.2
+    assert wide == pytest.approx(0.45, abs=0.01)  # still as wide as the body
+    assert high * height / (wide * width) == pytest.approx(700 / 500, abs=0.02)  # not stretched
 
 
 def on_paper(item=(150, 250, 350, 550), size=(500, 700), paper="white", noise=0) -> bytes:
@@ -191,7 +193,7 @@ def on_paper(item=(150, 250, 350, 550), size=(500, 700), paper="white", noise=0)
 def test_an_empty_border_around_the_item_does_not_count(paper):
     _, width, height = painted(fit_item(on_paper(paper=paper), scene(), 0.60))
     assert width == pytest.approx(0.60, abs=0.04)  # the item itself, not its photo
-    assert height == pytest.approx(0.60 * 300 / 200 * 600 / 800, abs=0.05)
+    assert height / width == pytest.approx(300 / 200, abs=0.05)
 
 
 def test_a_photo_without_an_empty_border_is_kept_whole():
@@ -203,7 +205,7 @@ def test_a_photo_without_an_empty_border_is_kept_whole():
 
 def test_a_long_item_still_fits_in_the_frame():
     _, width, height = painted(fit_item(jpeg((300, 1200), "navy"), scene(size=(800, 600)), 0.60))
-    assert height <= 1 and width / height == pytest.approx(300 / 1200 * 600 / 800, abs=0.01)
+    assert height <= 1 and width / height == pytest.approx(300 / 1200 * 4 / 3, abs=0.01)
 
 
 def test_a_far_away_person_does_not_shrink_the_item_to_nothing():
@@ -340,6 +342,53 @@ def test_an_item_worn_open_that_the_shop_shows_closed_is_a_fault(server, worn, s
 
 def test_the_vision_model_is_asked_about_every_fault_we_read():
     assert all(f'"{name}":"same"|"changed"' in QUALITY_PROMPT for name in quality.FLAWS)
+
+
+@pytest.mark.parametrize("bare, found", [
+    ("arms", []), ("Forearms and hands.", []), ("arms, chest", ["skin"]), ("belly", ["skin"]), ("none", ["skin"]),
+    (None, ["skin"]), ("something odd", ["skin"])])
+def test_bare_arms_alone_are_not_bare_skin(server, bare, found):
+    """2026-12-25: a good T-shirt was refused for its bare arms. Anything unclear still counts."""
+    SCRIPT.append((200, reply(json.dumps({**json.loads(SAME), "skin": "changed", "bare2": bare}))))
+    assert Provider("K", server, "m", "v").flaws(scene(), scene(colour="maroon"), jpeg(), BLOCK)[0] == found
+
+
+def test_another_skin_colour_is_worth_one_more_try_not_a_refund():
+    assert "tone" in quality.FLAWS and not quality.serious(["tone"])
+
+
+# ---- the item is worn by someone else ------------------------------------------------------
+def test_the_first_look_says_that_someone_wears_the_item_and_where_their_face_is():
+    check = parse_check('{"garment":"ok","worn":"yes","face":[100,450,160,500]}', "garment")
+    assert check.worn and check.face == pytest.approx((0.45, 0.1, 0.5, 0.16))
+    for text in ('{"garment":"ok"}', '{"garment":"ok","worn":"no","face":null}', '{"garment":"ok","face":[1,2]}'):
+        assert not parse_check(text, "garment").worn and parse_check(text, "garment").face is None
+
+
+def test_the_face_is_covered_and_the_rest_is_kept():
+    done = Image.open(io.BytesIO(hide_face(jpeg((500, 700), "navy"), (0.4, 0.1, 0.6, 0.3))))
+    assert done.size == (500, 700) and min(done.getpixel((250, 140))) > 240
+    assert done.getpixel((250, 400))[0] < 20 and done.getpixel((20, 140))[0] < 20
+    whole = jpeg()
+    assert hide_face(whole, None) == whole
+
+
+def test_no_model_that_draws_or_judges_sees_the_face(env):
+    bot, bale, ai, *_ = env
+    consent(bot)
+    ai.item = Check(worn=True, face=(0.4, 0.1, 0.6, 0.3))
+    try_on(bot)
+    for shown in (ai.given, ai.compared_with):
+        image = Image.open(io.BytesIO(shown))
+        assert min(image.getpixel((image.width // 2, image.height // 5))) > 240
+
+
+def test_the_image_model_hears_that_someone_else_wears_the_item(server):
+    SCRIPT.extend([(200, image_reply()), (200, image_reply())])
+    for item in (Check(worn=True), Check()):
+        Provider("K", server, "m", "v").try_on(scene(), jpeg(), BLOCK, item)
+    texts_sent = [json.loads(body)["messages"][0]["content"][0]["text"] for _, _, body in SEEN]
+    assert WORN_ITEM in texts_sent[0] and WORN_ITEM not in texts_sent[1]
 
 
 # ---- what the image model is told ----------------------------------------------------------

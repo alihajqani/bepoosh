@@ -98,17 +98,17 @@ class Provider:
         }, timeout=30)
         return replace(parse_check(message_text(reply), kind), cost=parse_cost(reply))
 
-    def try_on(self, person: bytes, garment: bytes, body: Box | None = None, item: Box | None = None,
+    def try_on(self, person: bytes, garment: bytes, body: Box | None = None, item: Check | None = None,
                faults: Sequence[str] = ()) -> TryOn:
-        """`body` and `item`: where they are in their photos. `faults`: what was wrong with the picture before."""
+        """`body`: where it is in the photo. `item`: what the first look saw. `faults`: of the picture before."""
         if body:
-            garment = fit_item(garment, person, body[2] - body[0], item)
+            garment = fit_item(garment, person, body[2] - body[0], item and item.box)
         reply = self._post({
             "model": self.image_model,
             "modalities": ["image", "text"],
             "generationConfig": {"imageConfig": {"aspectRatio": nearest_ratio(person)}},
             "messages": [{"role": "user", "content": [
-                {"type": "text", "text": try_on_prompt(body, faults)},
+                {"type": "text", "text": try_on_prompt(body, faults, bool(item and item.worn))},
                 {"type": "image_url", "image_url": {"url": data_url(person)}},
                 {"type": "image_url", "image_url": {"url": data_url(garment)}}]}],
         }, timeout=150, resend_after_timeout=False)  # it may have been made and billed: do not pay twice

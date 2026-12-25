@@ -104,7 +104,8 @@ An image request that times out is not sent again: AvalAI may already have made 
 The model sometimes makes the body wider, moves the hands or crops the photo, whatever the prompt says. The main cause was size: a shop photo fills its frame, and the model enlarged the body to meet it. So (`ai/framing.py`):
 
 - The model gets only the part of the photo around the person, enlarged; the finished part is put back into the photo behind a soft edge.
-- The item is cut out of its photo (the first look says where it is) and put on a large white frame of the same shape, as wide as the body. The frame is 2560 high because a small item came back with a blurred fabric and the collar of the old jacket.
+- The item is cut out of its photo (the first look says where it is) and put on a large white frame, as wide in it as the body is in the person's photo. The frame is 2560 high because a small item came back with a blurred fabric and the collar of the old jacket. It has another shape than the person's photo: with the same shape, the model laid the item's photo over the customer in 2 of 8 pairs.
+- When someone else wears the item, their face is covered before the photo goes to the image model and to the check, and the model is told to take only the item. Before that, their face, hands and skin colour came along.
 - The finished photo is enlarged to the detail of the new picture, up to 2560.
 
 Good bodies on 2026-12-24, one person and one shirt: 1 of 4 with neither, 1 of 3 with only the first, 3 of 3 with only the second but brighter colours, 3 of 3 with both and the right colours.
@@ -123,7 +124,9 @@ The vision step, on 6 pictures: it caught a shirt opened over a bare chest, let 
 The same photo and shirt with `CUT_BODY`, made twice on 2026-12-25 (about 10,100 toman each): the body was whole both times. Left over: a watch nobody wore, a closed shirt worn open, and in the second one brown trousers and swapped hands.
 
 The vision step with the questions of 2026-12-25 (about 355 toman): it found the lost legs and the moved hand in that day's bad picture, the watch in both new ones, and the trousers and hands in the second; 4 of 4 good pictures passed. It wrote that the shirt was open and the shop's closed, yet judged "same", so the code compares those two answers itself.
-Known weak spots: a shirt that was tucked in is sometimes shown hanging out, and clothes much wider than the body would be cut at the edge of the view.
+Eight harder pairs from Wikimedia Commons on 2026-12-25 (`results/challenge-2026-12-25/`, not in git): with the code of commit b6298bf, 4 could be sent, 2 were rightly refused twice, and 2 were refused once before the budget ended. After the changes to the item's frame and the covered face, the four that had failed were made again: 3 could be sent. The four that were good before were not made again.
+
+Known weak spots: a shirt that was tucked in is sometimes shown hanging out, and clothes much wider than the body would be cut at the edge of the view. An open jacket can bring along the shirt that the other person wore under it. A whole outfit on a photo that ends at the hips fails: the body shrinks to show it all (refused, money back).
 
 ## Alerts to the admin
 
@@ -133,7 +136,8 @@ Known weak spots: a shirt that was tucked in is sometimes shown hanging out, and
 
 ## NOT verified yet (needs your keys, I could not run these)
 
-- The last wording of `TRY_ON_PROMPT` point 4 and of `CORRECTIONS` (2026-12-25), written after the two pictures below: do the invented watch and the opened shirt stay away? How often legs are still lost: two good pictures are too few to say. AvalAI wants more on a key than a picture costs: it refused one with 0.09 USD (about 26,000 toman), so `AVALAI_MIN_CREDIT=15000` is probably too low.
+- The last wording of `TRY_ON_PROMPT` point 4 and of `CORRECTIONS` (2026-12-25), written after the two pictures below: do the invented watch and the opened shirt stay away? How often legs are still lost: ten pairs are too few to say. AvalAI wants more on a key than a picture costs: it refused one with 0.09 USD (about 26,000 toman), so `AVALAI_MIN_CREDIT=15000` is probably too low.
+- Which item is meant when someone wears several: the AI chooses, and not always the same. Skin colour (`tone`) and `bare2` in the check: tested in code only, no such fault came up in the last pictures.
 - The first look, asked about 41 photos on 2026-12-25 for 4,786 toman (117 each): no false advice on 8 single people and 15 garments; right about 3 cut off people, a cut off garment, three garments side by side, two people, and garments sent as a person. One miss: a sheet with four pictures of one man counted as one person. Not tried: people seen from behind, crossed arms, folded clothes, and anyone but one man and one woman.
 - The two photo buttons and cancel, in the real messengers. An open step lives in memory: after a restart the next photo is asked about.
 - Other people, sitting or side-on poses, trousers, skirts, shoes and bags. Very wide clothes (an abaya) may be refused by mistake: look for `not good enough` in the log.

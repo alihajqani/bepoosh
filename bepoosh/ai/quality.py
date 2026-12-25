@@ -11,7 +11,7 @@ from PIL import Image, ImageChops, ImageFilter
 from .photos import Box, distance, nearest_ratio, shape_of
 
 log = logging.getLogger("bepoosh")
-FLAWS = ("body", "parts", "pose", "objects", "face", "framing", "skin", "item")
+FLAWS = ("body", "parts", "pose", "objects", "face", "framing", "skin", "tone", "item")
 SERIOUS = {"body", "face", "framing", "skin", "parts"}  # not sent; the others are worth one more try, not a refund
 NEVER = {"framing", "skin", "parts"}  # not sent even to a customer who was warned: a broken picture, or bare skin
 MAX_LOST = 0.6  # 78 pairs of good pictures: 0.36 at most; the real one without legs: 0.85 (2026-12-25)
@@ -24,9 +24,19 @@ def serious(found: list[str], kinds: set[str] = SERIOUS) -> bool:
     return any(fault.split()[0] in kinds for fault in found)  # "body 29% -> 40%" is a body fault
 
 
+HARMLESS = set("arm arms forearm forearms upper lower elbow elbows wrist wrists hand hands neck and both "
+               "the left right calf calves ankle ankles foot feet".split())
+
+
 def judged(answer: dict) -> list[str]:
-    """The faults in the vision model's answer. It sees that a closed shirt is worn open, and still says "same"."""
+    """The faults in the vision model's answer. What it saw counts more than its verdict:
+
+    it calls a closed shirt that is worn open "same", and the bare arms of a T-shirt "changed" skin.
+    """
     found = [name for name in FLAWS if answer.get(name) == "changed"]
+    bare = set(re.findall(r"[a-z]+", str(answer.get("bare2")).lower()))
+    if "skin" in found and bare and bare <= HARMLESS:
+        found.remove("skin")
     worn, shop = ({"open", "closed"} & set(re.findall(r"[a-z]+", str(answer.get(key)).lower()))
                   for key in ("front2", "front3"))
     if len(worn) == len(shop) == 1 and worn != shop and "item" not in found:
