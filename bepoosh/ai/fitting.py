@@ -6,7 +6,7 @@ import logging
 from .first_look import look_at_item, look_at_person
 from .framing import View
 from .provider import Provider
-from .quality import NEVER, serious
+from .quality import FLAWS, NEVER, serious
 from .replies import Check, Cost, ProviderError, TryOn
 
 log = logging.getLogger("bepoosh")
@@ -24,7 +24,7 @@ class Fitting:
         self._ai, self._name = ai, name
         self.cost = Cost()
         self.made = 0  # pictures
-        self.best: TryOn | None = None  # the latest picture without a serious fault
+        self.best: TryOn | None = None  # the picture without a serious fault, and of two the one with fewer faults
         self.poor: TryOn | None = None  # the latest one with a fault that only a warned customer gets
         self.person = self.item = Check()  # what the first look said
 
@@ -51,10 +51,11 @@ class Fitting:
         """The customer's whole photo with the item on; call it after a good `check`."""
         view = View(self._person, self.person.box)
         faults: list[str] = []
+        fewest = len(FLAWS) + 1  # faults in `best`
         warned = self.person.warned or self.item.warned
         while self.made < PICTURES:
             try:
-                result = self._ai.try_on(view.photo, self._garment, view.body_width, self.item.box)
+                result = self._ai.try_on(view.photo, self._garment, view.body, self.item.box, faults)
             except ProviderError as error:
                 if not self.sent:
                     raise
@@ -62,10 +63,11 @@ class Fitting:
                 break
             self.made += 1
             self.cost += result.cost
-            faults, price = self._ai.flaws(view.photo, result.image, self._garment, view.body_width, warned)
+            faults, price = self._ai.flaws(view.photo, result.image, self._garment, view.body, warned)
             self.cost += price
             if not serious(faults):
-                self.best = result
+                if len(faults) <= fewest:
+                    self.best, fewest = result, len(faults)
             elif warned and not serious(faults, NEVER):
                 self.poor = result
             if not faults:

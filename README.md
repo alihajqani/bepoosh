@@ -112,13 +112,17 @@ The whole path on two photos of one person with a short-sleeved shirt, a T-shirt
 
 Still, each picture is checked before it is sent:
 
-1. Free, on this computer (`ai/quality.py`): the frame shape, and whether the changed area is more than 1.1 x as wide as the body in the customer's photo.
-2. The vision model (about 280 toman): pose, held objects, face, framing, new bare skin, and whether the item looks like its shop photo. It did not notice a wider body in tests, which is why step 1 exists.
+1. Free, on this computer (`ai/quality.py`): the frame shape, whether the changed area is more than 1.1 x as wide as the body in the customer's photo, and whether the lower end of the body (thighs or feet, wherever the photo ends) still is a body and not the scenery beside it. The last one is from 2026-12-25, when a paid picture came without legs: that one measured 85%, 78 pairs of good pictures at most 36%, the limit is 60%. It cannot decide when the item has the colour of the scenery (a green dress on grass) or when the body fills the photo; other lost parts, such as a hand, are not measured. Those are left to step 2.
+2. The vision model (about 280 toman): lost or extra parts of the body, pose, held objects, face, framing, new bare skin, and whether the item looks like its shop photo. It did not notice a wider body in tests, which is why step 1 exists.
 
-A picture with any fault is made once more. If a picture without a serious fault (body, face, framing, new bare skin) exists after that, the latest such one is sent and charged, small faults (pose, held objects, look of the item) or not. Otherwise nothing is sent (except to a customer who was warned, see "The first look"), the money goes back, and AvalAI's bill for both (about 20,000 toman) is ours. The log says why each one was refused.
+A picture with any fault is made once more, and the image model is told what was wrong with the first (`CORRECTIONS` in `ai/prompts.py`). If a picture without a serious fault (body, lost parts, face, framing, new bare skin) exists after that, the one with fewer faults is sent and charged, small faults (pose, held objects, look of the item) or not. Otherwise nothing is sent (except to a customer who was warned, see "The first look"), the money goes back, and AvalAI's bill for both (about 20,000 toman) is ours. The log says why each one was refused.
 
 The 1.1 limit was chosen after seeing 11 pictures of two people in one shirt: good ones reached 1.07 x, bad ones started at 1.13 x. The gap is small, so watch the log.
 The vision step, on 6 pictures: it caught a shirt opened over a bare chest, let a wrongly opened coat pass, and refused one good picture for its pose.
+
+The same photo and shirt with `CUT_BODY`, made twice on 2026-12-25 (about 10,100 toman each): the body was whole both times. Left over: a watch nobody wore, a closed shirt worn open, and in the second one brown trousers and swapped hands.
+
+The vision step with the questions of 2026-12-25 (about 355 toman): it found the lost legs and the moved hand in that day's bad picture, the watch in both new ones, and the trousers and hands in the second; 4 of 4 good pictures passed. It wrote that the shirt was open and the shop's closed, yet judged "same", so the code compares those two answers itself.
 Known weak spots: a shirt that was tucked in is sometimes shown hanging out, and clothes much wider than the body would be cut at the edge of the view.
 
 ## Alerts to the admin
@@ -129,6 +133,7 @@ Known weak spots: a shirt that was tucked in is sometimes shown hanging out, and
 
 ## NOT verified yet (needs your keys, I could not run these)
 
+- The last wording of `TRY_ON_PROMPT` point 4 and of `CORRECTIONS` (2026-12-25), written after the two pictures below: do the invented watch and the opened shirt stay away? How often legs are still lost: two good pictures are too few to say. AvalAI wants more on a key than a picture costs: it refused one with 0.09 USD (about 26,000 toman), so `AVALAI_MIN_CREDIT=15000` is probably too low.
 - The first look, asked about 41 photos on 2026-12-25 for 4,786 toman (117 each): no false advice on 8 single people and 15 garments; right about 3 cut off people, a cut off garment, three garments side by side, two people, and garments sent as a person. One miss: a sheet with four pictures of one man counted as one person. Not tried: people seen from behind, crossed arms, folded clothes, and anyone but one man and one woman.
 - The two photo buttons and cancel, in the real messengers. An open step lives in memory: after a restart the next photo is asked about.
 - Other people, sitting or side-on poses, trousers, skirts, shoes and bags. Very wide clothes (an abaya) may be refused by mistake: look for `not good enough` in the log.

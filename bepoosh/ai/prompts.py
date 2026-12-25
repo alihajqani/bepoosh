@@ -1,4 +1,9 @@
 """What the AI models are asked. Changing a word here changes the pictures: test with real photos first."""
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from .photos import Box
 
 TRY_ON_PROMPT = """Edit a real photo; do not create a new one.
 Image 1 is the customer. Image 2 is the item to try on.
@@ -7,11 +12,12 @@ Change only what is needed for the customer to wear the item.
 1. BODY IS FIXED. Keep the exact shoulder width, chest, belly, waist, arm and leg thickness, height and \
 head-to-body proportion of image 1. Never make the person broader, slimmer, taller or more muscular.
 2. FIT THE ITEM TO THE BODY, never the body to the item. Image 2 shows how the item looks, not how large it is \
-on this person.
-3. SAME CAMERA. Head, shoulders, hands and legs stay at the same place and size in the frame. No zoom, crop or \
-new angle.
-4. KEEP IDENTICAL: face, expression, hair, skin, hands, held objects, watch, glasses, all other clothes, \
-background and light.
+on this person, nor how the arms are held. Never paste image 2: draw the item anew on this body, with its sleeves \
+along the arms of image 1.
+3. SAME CAMERA, SAME POSE. Head, shoulders, arms, hands and legs stay at the same place and size in the frame: a \
+hand in a pocket stays in the pocket. No zoom, crop or new angle.
+4. KEEP IDENTICAL: face, expression, hair, skin, hands, all that is held or worn besides the item, with its colour, \
+background and light. Add nothing that image 1 does not show: bare wrists stay bare.
 5. COPY THE ITEM: exact colours, as muted or as bright as in image 2, pattern and its scale, collar, buttons, pockets, sleeve length, hem and its own \
 labels. Closed stays closed, open stays open. Fully replace the old clothes where the item covers them. \
 Nothing of the old top may remain or shape the new one: no second collar, lapel, zip, flap, hood, quilting or layer. \
@@ -22,6 +28,39 @@ over the trousers, let the new one hang.
 
 Return one photorealistic photo with the aspect ratio of image 1. Add no text, logo or watermark that is not on \
 the item."""
+
+# Added when the photo ends before the feet. On 2026-12-25 a photo cut at the hips came back as a shirt above the grass.
+CUT_BODY = """ABOUT THIS PHOTO: the bottom edge of image 1 cuts through the person. In your photo too, the body \
+reaches the bottom edge, just as wide. If the item ends above that edge, the trousers or skirt of image 1 go on below \
+it, down to the edge. Background never shows under the item."""
+
+# Added to the second try, by the fault that the first one had (`quality.FLAWS`).
+CORRECTIONS = {
+    "body": "The body came out wider or in other proportions. Keep the outline of image 1 and make the item smaller.",
+    "parts": "A part of the body was gone and background showed in its place. Keep the "
+             "hips, legs, arms, hands and head, and join them to the item.",
+    "pose": "The arms, hands or legs had moved. Leave each one exactly where it is in image 1.",
+    "objects": "Something besides the item was changed, lost or added. Keep the other clothes and their colours, and "
+               "add nothing that image 1 does not show.",
+    "face": "The face was no longer the same person. Do not touch the face or hair.",
+    "framing": "The photo had another crop, shape or zoom. Keep the frame of image 1.",
+    "skin": "Skin was bare that is covered in image 1. Keep it covered.",
+    "item": "The item did not look like image 2. Copy its colours, pattern, collar and length, and close it if it is "
+            "closed there.",
+}
+
+
+def try_on_prompt(body: Box | None, faults: Sequence[str] = ()) -> str:
+    """`body`: where the person is in image 1. `faults`: what was wrong with the picture before this one."""
+    parts = [TRY_ON_PROMPT]
+    if body and body[3] >= 0.97:
+        parts.append(CUT_BODY)
+    if faults:
+        wrong = dict.fromkeys(fault.split()[0] for fault in faults)
+        parts.append("AN EARLIER TRY WAS REFUSED. Do not repeat this:\n" +
+                     "\n".join("- " + CORRECTIONS[name] for name in wrong))
+    return "\n\n".join(parts)
+
 
 # The first look: one cheap question per photo. Its answers are listed in replies.PROBLEMS and replies.ADVICE.
 PERSON_PROMPT = (
@@ -68,15 +107,24 @@ QUALITY_PROMPT = (
     "clothing, shoes, a bag, a hat, glasses, a watch or jewellery. Image 3 is the shop photo of that item. "
     "Only the item should have changed. "
     "Compare them strictly. The new item, and what it covers or replaces, is expected and is not a fault. "
+    "First write down what you see in image 1 and in image 2, then judge. Fill in every key. "
     "Reply with JSON only: "
-    '{"body":"same"|"changed","pose":"same"|"changed","objects":"same"|"changed","face":"same"|"changed",'
-    '"framing":"same"|"changed","skin":"same"|"changed","item":"same"|"changed","why":"max 12 words"}. '
+    '{"low1":"lowest part of the person that image 1 shows, and what is under it","low2":"the same for image 2",'
+    '"hands1":"where each hand is in image 1","hands2":"where each hand is in image 2",'
+    '"front2":"is the front of the worn item closed, open or without an opening","front3":"the same for image 3",'
+    '"rest1":"other clothes with their colours, and things worn or held, in image 1","rest2":"the same for image 2",'
+    '"body":"same"|"changed","parts":"same"|"changed","pose":"same"|"changed","objects":"same"|"changed",'
+    '"face":"same"|"changed","framing":"same"|"changed","skin":"same"|"changed","item":"same"|"changed","why":"max 12 words"}. '
     "body: shoulder and torso width compared with the head, and how far down the hands and hips are. "
-    "pose: position of arms, hands and legs. "
-    "objects: things held or worn that are not clothes, such as glasses or a watch, are still there. "
+    "parts: changed if a part of the person that image 1 shows, such as the hips, legs, an arm, a hand or the head, "
+    "is gone in image 2 and background shows in its place, if the item floats without a body under it, or if there is "
+    "an extra arm, hand or leg. A part that the new item covers is not gone. "
+    "pose: position of arms, hands and legs; changed if a hand was in a pocket or held something and now hangs. "
+    "objects: changed if something in rest1 that the item does not cover or replace is gone or has another colour in "
+    "image 2, or if image 2 has a thing that image 1 does not show, such as a watch. "
     "framing: same crop and same size of the person in the frame. "
     "skin: changed if chest, belly, back or thighs are bare in image 2 but were covered in image 1, unless image 3 "
-    "is an item that leaves them bare. "
+    "is an item that leaves them bare. Arms, hands, neck and lower legs never count: a short-sleeved item bares them. "
     "item: changed if the worn item differs from image 3 in a way a buyer would notice: open instead of closed or "
     "closed instead of open, a second collar or layer, an extra row of buttons, another colour or pattern."
 )

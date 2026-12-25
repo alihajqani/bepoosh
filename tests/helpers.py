@@ -80,6 +80,7 @@ class FakeAI:
         self.result = TryOn(b"RESULT", Cost(0.0347, 10_084))
         self.checked = []  # "person" or "item" for each request
         self.made = 0
+        self.told = []  # the faults each picture was to correct
         self.flaw_list = []  # what the quality check finds in each picture; empty = all good
         self.flaw_cost = Cost()
 
@@ -95,14 +96,15 @@ class FakeAI:
             raise self.error
         return answer
 
-    def try_on(self, person, garment, body_width=None, item=None):
-        self.asked_width, self.asked_item = body_width, item
+    def try_on(self, person, garment, body=None, item=None, faults=()):
+        self.asked_body, self.asked_item = body, item
+        self.told.append(list(faults))
         if self.error:
             raise self.error
         self.made += 1
         return self.result
 
-    def flaws(self, person, picture, garment, body_width=None, ask_anyway=False):
+    def flaws(self, person, picture, garment, body=None, ask_anyway=False):
         self.compared_with, self.asked_anyway = garment, ask_anyway
         return (self.flaw_list.pop(0) if self.flaw_list else []), self.flaw_cost
 

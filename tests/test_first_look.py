@@ -86,7 +86,7 @@ def test_a_good_photo_is_looked_at_once_and_praised(env):
     send_item(bot, "g1")
     send_item(bot, "g2")
     assert ai.checked == ["person", "item", "item"] and len(bale.photos) == 2
-    assert ai.asked_width and db.stats()["provider_cost_toman"] >= 95 + 2 * (95 + 10_084)  # nothing goes uncounted
+    assert ai.asked_body and db.stats()["provider_cost_toman"] >= 95 + 2 * (95 + 10_084)  # nothing goes uncounted
 
 
 @pytest.mark.parametrize("problem", ["none", "multiple", "minor", "explicit"])

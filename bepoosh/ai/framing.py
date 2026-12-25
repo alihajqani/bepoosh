@@ -41,7 +41,7 @@ class View:
 
     def __init__(self, photo: bytes, body: Box | None):
         self._whole, self.photo, self.box = photo, photo, None
-        self.body_width = body[2] - body[0] if body else None
+        self.body = body  # inside `photo`
         if not body:
             return
         image = Image.open(io.BytesIO(photo))
@@ -49,7 +49,9 @@ class View:
         log.info("body at %s of %sx%s, view %s", [round(v, 2) for v in body], *image.size, self.box)
         if self.box:
             part = image.crop(self.box)
-            self.body_width *= image.width / part.width
+            left, top = self.box[:2]
+            self.body = tuple((v * full - start) / size for v, full, start, size in zip(
+                body, image.size * 2, (left, top) * 2, part.size * 2))
             scale = MAX_SIDE / max(part.size)
             self.photo = to_jpeg(part.resize((round(part.width * scale), round(part.height * scale)), Image.LANCZOS))
 

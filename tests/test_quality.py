@@ -6,8 +6,10 @@ import pytest
 from PIL import Image, ImageDraw
 
 from bepoosh import texts
+from bepoosh.ai import quality
 from bepoosh.ai.framing import MAX_RESULT, View, fit_item, trim
 from bepoosh.ai.photos import BadImage, nearest_ratio
+from bepoosh.ai.prompts import CORRECTIONS, CUT_BODY, QUALITY_PROMPT, TRY_ON_PROMPT, try_on_prompt
 from bepoosh.ai.provider import Provider, data_url
 from bepoosh.ai.quality import flaws
 from bepoosh.ai.replies import Check, Cost, ProviderError, TryOn, parse_check
@@ -24,46 +26,49 @@ def scene(body=(0.35, 0.65), colour="navy", size=(600, 800), kind="JPEG") -> byt
     return out.getvalue()
 
 
+BLOCK = (0.35, 0.3, 0.65, 0.8)  # where `scene()` puts the person
+
+
 def reply(text):
     return {"choices": [{"message": {"content": text}}], "estimated_cost": {"unit": 0.001, "irt": 200}}
 
 
-SAME = json.dumps(dict.fromkeys(("body", "pose", "objects", "face", "framing", "skin", "item"), "same"))
+SAME = json.dumps(dict.fromkeys(("body", "parts", "pose", "objects", "face", "framing", "skin", "item"), "same"))
 
 
 # ---- what counts as bad ------------------------------------------------------------------
 def test_same_body_in_new_clothes_is_fine():
-    assert flaws(scene(), scene(colour="maroon", kind="PNG"), 0.30) == []
+    assert flaws(scene(), scene(colour="maroon", kind="PNG"), BLOCK) == []
 
 
 def test_a_wider_body_is_caught_without_paying_for_a_check(server):
-    found, cost = Provider("K", server, "m", "v").flaws(scene(), scene((0.28, 0.72), "maroon"), jpeg(), 0.30)
+    found, cost = Provider("K", server, "m", "v").flaws(scene(), scene((0.28, 0.72), "maroon"), jpeg(), BLOCK)
     assert "body" in found[0] and cost == Cost() and not SEEN
 
 
 def test_a_slightly_wider_body_is_caught_too():
     """A real one from 2026-12-24: 38% became 43%, the arms grew longer, and the customer got the picture."""
-    assert "body" in flaws(scene((0.31, 0.69)), scene((0.285, 0.715), "maroon"), 0.38)[0]
+    assert "body" in flaws(scene((0.31, 0.69)), scene((0.285, 0.715), "maroon"), (0.31, 0.3, 0.69, 0.8))[0]
 
 
 def test_another_frame_shape_is_caught():
-    assert "framing" in flaws(scene(), scene(colour="maroon", size=(800, 800)), 0.30)[0]
+    assert "framing" in flaws(scene(), scene(colour="maroon", size=(800, 800)), BLOCK)[0]
 
 
 def test_unknown_body_width_or_unreadable_picture_does_not_condemn_it():
     assert flaws(scene(), scene((0.2, 0.8), "maroon"), None) == []
-    assert flaws(scene(), b"not a picture", 0.30) == []
+    assert flaws(scene(), b"not a picture", BLOCK) == []
 
 
 def test_a_photo_in_an_unusual_shape_is_not_always_refused():
     tall = scene(size=(460, 1000))  # a phone screenshot: the model cannot return this shape
     assert nearest_ratio(tall) == "9:16"
-    assert flaws(tall, scene((0.2, 0.8), "maroon", size=(576, 1024)), 0.30) == []
+    assert flaws(tall, scene((0.2, 0.8), "maroon", size=(576, 1024)), BLOCK) == []
 
 
 def test_the_vision_model_reports_pose_and_objects(server):
     SCRIPT.append((200, reply('{"body":"same","pose":"changed","objects":"changed","why":"hands moved"}')))
-    found, cost = Provider("K", server, "m", "v").flaws(scene(), scene(colour="maroon"), jpeg(), 0.30)
+    found, cost = Provider("K", server, "m", "v").flaws(scene(), scene(colour="maroon"), jpeg(), BLOCK)
     assert found == ["pose", "objects"] and cost.toman == 200
 
 
@@ -71,7 +76,7 @@ def test_new_bare_skin_and_a_changed_item_are_faults_and_the_item_is_shown(serve
     """2026-12-24: a buttoned shirt came out open over a bare chest that nobody had photographed."""
     SCRIPT.append((200, reply('{"body":"same","skin":"changed","item":"changed"}')))
     item = jpeg(color="green")
-    assert Provider("K", server, "m", "v").flaws(scene(), scene(colour="maroon"), item, 0.30)[0] == ["skin", "item"]
+    assert Provider("K", server, "m", "v").flaws(scene(), scene(colour="maroon"), item, BLOCK)[0] == ["skin", "item"]
     parts = json.loads(SEEN[0][2])["messages"][0]["content"]
     assert len(parts) == 4 and parts[3]["image_url"]["url"] == data_url(item)
 
@@ -79,7 +84,7 @@ def test_new_bare_skin_and_a_changed_item_are_faults_and_the_item_is_shown(serve
 @pytest.mark.parametrize("answer", [(200, reply("no idea")), (200, {}), (400, {}), (402, {})])
 def test_a_broken_quality_check_does_not_lose_a_finished_picture(server, answer):
     SCRIPT.append(answer)
-    assert Provider("K", server, "m", "v").flaws(scene(), scene(colour="maroon"), jpeg(), 0.30)[0] == []
+    assert Provider("K", server, "m", "v").flaws(scene(), scene(colour="maroon"), jpeg(), BLOCK)[0] == []
 
 
 # ---- body width from the safety check ----------------------------------------------------
@@ -101,7 +106,7 @@ def test_the_view_holds_the_whole_body_and_makes_it_large():
     left, top, right, bottom = view.box
     assert left < 0.35 * 640 and right > 0.64 * 640 and top < 0.24 * 640 and bottom == 640
     assert nearest_ratio(view.photo) == "9:16" and Image.open(io.BytesIO(view.photo)).height == 1280
-    assert view.body_width == pytest.approx(0.29 * 640 / (right - left)) and view.body_width > 0.55
+    assert view.body[2] - view.body[0] == pytest.approx(0.29 * 640 / (right - left)) and view.body[2] - view.body[0] > 0.55
 
 
 @pytest.mark.parametrize("size, body", [
@@ -111,7 +116,7 @@ def test_the_whole_photo_is_used_when_there_is_nothing_to_cut_away(size, body):
     photo = scene(size=size)
     view = View(photo, body)
     assert view.box is None and view.photo == photo and view.put_back(b"PICTURE") == b"PICTURE"
-    assert view.body_width == (pytest.approx(body[2] - body[0]) if body else None)
+    assert view.body == body
 
 
 @pytest.mark.parametrize("body", [(0.0, 0.3, 0.3, 1.0), (0.7, 0.0, 1.0, 0.8), (0.4, 0.4, 0.5, 0.6)])
@@ -227,9 +232,9 @@ def test_the_item_box_is_read_or_left_unknown():
 
 def test_the_model_gets_the_resized_item_or_the_original_when_the_body_is_unknown(server):
     item = jpeg((500, 700), "navy")
-    for width in (0.30, None):
+    for body in (BLOCK, None):
         SCRIPT.append((200, image_reply()))
-        Provider("K", server, "m", "v").try_on(scene(), item, width)
+        Provider("K", server, "m", "v").try_on(scene(), item, body)
     sent = [json.loads(body)["messages"][0]["content"][2]["image_url"]["url"] for _, _, body in SEEN]
     assert sent == [data_url(fit_item(item, scene(), 0.30)), data_url(item)]
 
@@ -241,7 +246,7 @@ def test_the_job_works_on_the_view_and_sends_the_whole_photo(env):
     box = (0.1, 0.1, 0.9, 0.9)
     ai.person, ai.item, ai.result = Check(box=BODY), Check(box=box), TryOn(jpeg((720, 1280), "red"), Cost(0.0347, 10_084))
     try_on(bot)
-    assert ai.asked_width > 0.55  # of the view, not 0.29 of the photo
+    assert ai.asked_body[2] - ai.asked_body[0] > 0.55  # of the view, not 0.29 of the photo
     assert ai.asked_item == box and ai.compared_with  # the quality check sees the item too
     width, height = Image.open(io.BytesIO(bale.photos[0][1])).size
     assert width == height > 1280
@@ -284,6 +289,93 @@ def test_a_faulty_picture_that_may_be_sent_is_still_checked_for_bare_skin(server
     assert provider.flaws(scene(), wrong, jpeg(), ask_anyway=True)[0][-1] == "skin"
 
 
+def standing(legs=True, trousers="navy", top="firebrick", feet=800) -> bytes:
+    """A person on grass, down to `feet` of 800, or one whose legs were lost."""
+    image = Image.new("RGB", (600, 800), "limegreen")
+    image.paste(top, (180, 100, 420, 500))
+    if legs:
+        image.paste(trousers, (200, 500, 400, feet))
+    out = io.BytesIO()
+    image.save(out, "JPEG")
+    return out.getvalue()
+
+
+STANDING = (0.3, 0.12, 0.7, 1.0)
+WHOLE = (0.3, 0.12, 0.7, 0.9)  # the feet are in the photo
+
+
+def test_lost_legs_are_found_without_ai():
+    """2026-12-25: a customer got, and paid for, a shirt floating above the grass."""
+    assert flaws(standing(), standing(legs=False), STANDING) == ["parts 100% lost"]
+    assert flaws(standing(feet=720), standing(legs=False), WHOLE) == ["parts 100% lost"]
+    assert quality.serious(["parts 100% lost"], quality.NEVER)
+
+
+def test_legs_that_are_still_there_are_fine():
+    assert flaws(standing(), standing(trousers="beige"), STANDING) == []
+    assert flaws(standing(feet=720), standing(trousers="beige", feet=720), WHOLE) == []
+    assert flaws(standing(), standing(legs=False), (0.0, 0.1, 1.0, 1.0)) == []  # no scenery to compare with
+
+
+def test_an_item_in_the_colour_of_the_scenery_is_not_a_lost_body():
+    """A green dress on grass: only the vision model can tell."""
+    green = standing(trousers="limegreen")
+    assert flaws(standing(), green, STANDING) == ["parts 100% lost"]
+    assert flaws(standing(), green, STANDING, jpeg(color="limegreen")) == []
+
+
+def test_the_vision_model_reports_a_lost_part(server):
+    SCRIPT.append((200, reply('{"low1":"thighs","low2":"hem of the shirt","parts":"changed","pose":"same"}')))
+    assert Provider("K", server, "m", "v").flaws(scene(), scene(colour="maroon"), jpeg(), BLOCK)[0] == ["parts"]
+
+
+@pytest.mark.parametrize("worn, shop, found", [
+    ("open", "closed", ["item"]), ("The shirt is closed with buttons.", "open", ["item"]), ("open", "open", []),
+    ("without an opening", "closed", []), ("open", None, []), (None, 3, [])])
+def test_an_item_worn_open_that_the_shop_shows_closed_is_a_fault(server, worn, shop, found):
+    """2026-12-25: the model wrote "open" and "closed", and still judged "same"."""
+    SCRIPT.append((200, reply(json.dumps({**json.loads(SAME), "front2": worn, "front3": shop}))))
+    assert Provider("K", server, "m", "v").flaws(scene(), scene(colour="maroon"), jpeg(), BLOCK)[0] == found
+
+
+def test_the_vision_model_is_asked_about_every_fault_we_read():
+    assert all(f'"{name}":"same"|"changed"' in QUALITY_PROMPT for name in quality.FLAWS)
+
+
+# ---- what the image model is told ----------------------------------------------------------
+def test_the_model_hears_that_the_photo_cuts_the_body():
+    assert CUT_BODY in try_on_prompt(STANDING) and CUT_BODY not in try_on_prompt(WHOLE)
+    assert try_on_prompt(None) == TRY_ON_PROMPT
+
+
+def test_every_fault_has_a_correction():
+    assert set(CORRECTIONS) == set(quality.FLAWS)
+    told = try_on_prompt(WHOLE, ["parts 84% lost", "pose"])
+    assert CORRECTIONS["parts"] in told and CORRECTIONS["pose"] in told and CORRECTIONS["face"] not in told
+
+
+def test_the_second_try_is_told_what_was_wrong_with_the_first(env):
+    """The same request again would only be another throw of the dice."""
+    bot, bale, ai, *_ = env
+    consent(bot)
+    ai.flaw_list = [["parts 84% lost", "pose"], []]
+    try_on(bot)
+    assert ai.told == [[], ["parts 84% lost", "pose"]]
+
+
+def test_the_corrections_reach_the_model(server):
+    SCRIPT.append((200, image_reply()))
+    Provider("K", server, "m", "v").try_on(scene(), jpeg(), BLOCK, None, ["parts"])
+    assert CORRECTIONS["parts"] in json.loads(SEEN[0][2])["messages"][0]["content"][0]["text"]
+
+
+def test_the_view_says_where_the_body_is_inside_it():
+    view = View(jpeg((640, 640)), (0.39, 0.28, 0.85, 1.0))
+    left, top, right, bottom = view.body
+    assert view.box and right - left == pytest.approx(0.46 * 640 / (view.box[2] - view.box[0])) and bottom == pytest.approx(1)
+    assert left == pytest.approx((0.39 * 640 - view.box[0]) / (view.box[2] - view.box[0]))
+
+
 # ---- the job -----------------------------------------------------------------------------
 def paying(env):
     bot, bale, ai, db = env
@@ -320,10 +412,10 @@ def test_a_failure_during_the_second_try_still_gives_the_money_back(env):
     ai.flaw_list = [["body"]]
     first = ai.try_on
 
-    def once(person, garment, body_width=None, item=None):
+    def once(person, garment, body=None, item=None, faults=()):
         if ai.made:
             raise ProviderError("busy", "ReadTimeout")
-        return first(person, garment, body_width, item)
+        return first(person, garment, body, item, faults)
     ai.try_on = once
     try_on(bot)
     assert not bale.photos and db.user(1)["balance"] == before
@@ -332,7 +424,7 @@ def test_a_failure_during_the_second_try_still_gives_the_money_back(env):
 
 def numbered(ai):
     """Every picture gets its own bytes, so a test can tell which one was sent."""
-    def try_on(person, garment, body_width=None, item=None):
+    def try_on(person, garment, body=None, item=None, faults=()):
         ai.made += 1
         return TryOn(b"PICTURE %d" % ai.made, Cost(0.0347, 10_084))
     ai.try_on = try_on
@@ -340,7 +432,8 @@ def numbered(ai):
 
 @pytest.mark.parametrize("faults, sent, made", [
     ([["pose"], []], 2, 2),  # a small fault is worth one more try
-    ([["pose"], ["item", "objects"]], 2, 2),  # still small: the customer gets it and pays
+    ([["pose"], ["item"]], 2, 2),  # still small: the customer gets it and pays
+    ([["pose"], ["item", "objects"]], 1, 2),  # the one with fewer faults
     ([["framing 896x1200"], ["pose"]], 2, 2),
     ([["pose"], ["skin"]], 1, 2),  # the second came out worse: the first is the better one
 ])
@@ -353,7 +446,7 @@ def test_small_faults_do_not_cost_the_customer_the_picture(env, faults, sent, ma
     assert db.user(1)["balance"] == before - bot.cfg.price_toman and not db.unbalanced()
 
 
-@pytest.mark.parametrize("fault", ["body 29% -> 40%", "body", "face", "framing", "skin"])
+@pytest.mark.parametrize("fault", ["body 29% -> 40%", "body", "face", "framing", "skin", "parts", "parts 84% lost"])
 def test_a_serious_fault_is_never_sent(env, fault):
     bot, bale, ai, db, before = paying(env)
     ai.flaw_list = [[fault], ["pose", fault]]

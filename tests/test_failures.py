@@ -404,3 +404,12 @@ def test_photos_are_forgotten_within_a_minute_or_so_not_at_the_hourly_cleaning(e
     with pytest.raises(Stop):
         run_all([bot])
     assert db._one("SELECT person_file FROM accounts")[0] is None
+
+
+@pytest.mark.parametrize("words", [["try"], ["try", "me.jpg"], ["--help"]])
+def test_a_mistyped_command_does_not_start_the_live_bots(monkeypatch, capsys, words):
+    """2026-12-25: `try` without its files started a second copy, which fought with the server over the messages."""
+    from bepoosh import __main__ as program
+    monkeypatch.setattr("sys.argv", ["bepoosh", *words])
+    monkeypatch.setattr(program.config, "load", lambda: pytest.fail("went on to start the bots"))
+    assert program.main() == 2 and "PERSON GARMENT OUT" in capsys.readouterr().out

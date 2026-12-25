@@ -38,9 +38,9 @@ def try_files(person: str, garment: str, out: str) -> int:
         if "ok" != body.problem or "ok" != item.problem:
             return 1
         view = View(p, body.box)
-        result = ai.try_on(view.photo, g, view.body_width, item.box)
+        result = ai.try_on(view.photo, g, view.body, item.box)
         Path(out).write_bytes(view.put_back(result.image))
-        found, extra = ai.flaws(view.photo, result.image, g, view.body_width)
+        found, extra = ai.flaws(view.photo, result.image, g, view.body)
         print("quality:", ", ".join(found) or "nothing wrong found")
         print(f"cost: check {(body.cost + item.cost).toman} toman, try-on {result.cost.toman} toman, "
               f"quality {extra.toman} toman (AvalAI estimate)")
@@ -55,6 +55,9 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if len(sys.argv) == 5 and sys.argv[1] == "try":
         return try_files(*sys.argv[2:])
+    if len(sys.argv) > 1:  # a mistyped command must not start a second copy of the live bots
+        print(__doc__)
+        return 2
     cfg = config.load()
     missing = [n for n, v in (("BALE_TOKEN or TELEGRAM_TOKEN", cfg.bale_token or cfg.telegram_token),
                               ("AVALAI_API_KEY", cfg.avalai_keys)) if not v]

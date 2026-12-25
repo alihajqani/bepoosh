@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import logging
 import time
+from collections.abc import Sequence
 from dataclasses import replace
 
 import requests
@@ -12,7 +13,7 @@ from . import quality
 from .framing import fit_item
 from .keys import Key, Keys
 from .photos import BadImage, Box, nearest_ratio, prepare
-from .prompts import ITEM_PROMPT, PERSON_PROMPT, QUALITY_PROMPT, TRY_ON_PROMPT
+from .prompts import ITEM_PROMPT, PERSON_PROMPT, QUALITY_PROMPT, try_on_prompt
 from .replies import Check, Cost, ProviderError, TryOn, message_text, parse_check, parse_cost, parse_image, read_json
 
 log = logging.getLogger("bepoosh")
@@ -97,30 +98,31 @@ class Provider:
         }, timeout=30)
         return replace(parse_check(message_text(reply), kind), cost=parse_cost(reply))
 
-    def try_on(self, person: bytes, garment: bytes, body_width: float | None = None,
-               item: Box | None = None) -> TryOn:
-        if body_width:
-            garment = fit_item(garment, person, body_width, item)
+    def try_on(self, person: bytes, garment: bytes, body: Box | None = None, item: Box | None = None,
+               faults: Sequence[str] = ()) -> TryOn:
+        """`body` and `item`: where they are in their photos. `faults`: what was wrong with the picture before."""
+        if body:
+            garment = fit_item(garment, person, body[2] - body[0], item)
         reply = self._post({
             "model": self.image_model,
             "modalities": ["image", "text"],
             "generationConfig": {"imageConfig": {"aspectRatio": nearest_ratio(person)}},
             "messages": [{"role": "user", "content": [
-                {"type": "text", "text": TRY_ON_PROMPT},
+                {"type": "text", "text": try_on_prompt(body, faults)},
                 {"type": "image_url", "image_url": {"url": data_url(person)}},
                 {"type": "image_url", "image_url": {"url": data_url(garment)}}]}],
         }, timeout=150, resend_after_timeout=False)  # it may have been made and billed: do not pay twice
         return TryOn(parse_image(reply), parse_cost(reply))
 
-    def flaws(self, person: bytes, picture: bytes, garment: bytes,
-              body_width: float | None = None, ask_anyway: bool = False) -> tuple[list[str], Cost]:
+    def flaws(self, person: bytes, picture: bytes, garment: bytes, body: Box | None = None,
+              ask_anyway: bool = False) -> tuple[list[str], Cost]:
         """What is wrong with a finished try-on, and what asking cost. Empty when nothing was found.
 
-        The vision model misses a body that grew wider, so pixels decide that, for free and first.
+        The vision model misses a body that grew wider, so pixels decide that, and lost legs, for free and first.
         If the check itself fails, the picture counts as good: it is already made and paid for.
-        `ask_anyway`: a wider body does not settle it, because this picture may be sent all the same.
+        `ask_anyway`: a fault found by pixels does not settle it, because this picture may be sent all the same.
         """
-        found = quality.flaws(person, picture, body_width)
+        found = quality.flaws(person, picture, body, garment)
         if found and not ask_anyway:
             return found, Cost()
         try:
@@ -137,4 +139,4 @@ class Provider:
         except (ProviderError, BadImage) as error:
             log.warning("quality check failed, the picture is sent as it is: %s", error)
             return found, Cost()
-        return found + [name for name in quality.FLAWS if answer.get(name) == "changed"], parse_cost(reply)
+        return found + quality.judged(answer), parse_cost(reply)
