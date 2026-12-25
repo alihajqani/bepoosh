@@ -10,7 +10,7 @@ from ..ai.photos import BadImage, prepare
 from ..ai.replies import Check, ProviderError
 from ..messenger import MessengerError
 from .first_look import FirstLook, Held, known, read_check
-from .menu import button
+from .menu import SUPPORT, button
 from .payments import Payments
 from .sharing import Sharing
 from .steps import CANCEL, ITEM, PERSON
@@ -167,7 +167,9 @@ class TryOns(FirstLook, Payments, Sharing):
         finally:
             if status != "done":
                 self.close(job_id, user_id, status, reason, fitting)
-        self._safe_send(user_id, notice, buttons or self.next_step(user_id))
+        if not buttons:  # nothing the customer can put right with another photo
+            buttons = self.next_step(user_id) + ([SUPPORT] if status == "failed" else [])
+        self._safe_send(user_id, notice, buttons)
         if status == "done":
             self.maybe_offer_buy(user_id)
 

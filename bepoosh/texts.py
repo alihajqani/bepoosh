@@ -13,9 +13,14 @@ def fa(number: int) -> str:
     return f"{number:,}".replace(",", "٬").translate(_FA)
 
 
+def fa_time(text: str) -> str:
+    return text.translate(_FA)
+
+
 M_ME = "📷 ارسال عکس من"
 M_ITEM = "👗 ارسال عکس لباس"
 M_CANCEL = "❌ لغو"
+M_SUPPORT = "🆘 نیاز به پشتیبانی دارم"
 
 PHOTO_STAYS = f"{fa(PERSON_TTL // 60)} دقیقه"
 
@@ -228,15 +233,14 @@ def wallet_joined(free: int, balance: int, price: int) -> str:
 
 def account_joined(account: int) -> str:
     return (f"یک حساب {PLATFORMS[platform_of(account)]} با شماره‌ی شما وارد شد و از همین کیف پول استفاده می‌کند. "
-            f"اگر کار خودتان نبود، به پشتیبانی پیام بدهید.")
+            f"اگر کار خودتان نبود، دکمه‌ی «{M_SUPPORT}» را بزنید.")
 
 
 BTN_TOPUP_BALE = "شارژ در ربات بله"
 BTN_PLAN_BALE = "خرید اشتراک در ربات بله"
 
 
-def wallet(free: int, balance: int, price: int, topup: bool = True, support: str = "",
-           elsewhere: bool = False) -> str:
+def wallet(free: int, balance: int, price: int, topup: bool = True, elsewhere: bool = False) -> str:
     text = (f"کیف پول شما\n"
             f"موجودی: {fa(balance)} تومان ({fa(tries(balance, price))} امتحان)\n"
             f"امتحان رایگان باقی‌مانده: {fa(free)}\n"
@@ -247,7 +251,7 @@ def wallet(free: int, balance: int, price: int, topup: bool = True, support: str
     if elsewhere:
         return text + ("\n\nشارژ کیف پول فعلاً فقط در ربات بله انجام می‌شود. آنجا با همین شماره وارد شوید؛ "
                        "موجودی بلافاصله اینجا هم قابل استفاده است.")
-    return text + "\n\n" + buy_off(support)
+    return text + "\n\n" + BUY_OFF
 
 
 def no_credit(price: int) -> str:
@@ -283,25 +287,21 @@ def paid_ok(toman: int, balance: int, price: int, test: bool = False) -> str:
             f"موجودی: {fa(balance)} تومان ({fa(tries(balance, price))} امتحان).")
 
 
-def payment_problem(support: str) -> str:
-    where = f" با {support}" if support else " با پشتیبانی"
-    return "پرداخت شما به ما رسید اما به حسابتان اضافه نشد. لطفاً" + where + " تماس بگیرید تا پیگیری شود."
+PAYMENT_PROBLEM = f"پرداخت شما به ما رسید اما به حسابتان اضافه نشد. دکمه‌ی «{M_SUPPORT}» را بزنید تا پیگیری کنیم."
 
 
 INVOICE_UNSURE = "اینترنت قطع‌ووصل شد و مطمئن نیستم فاکتور به شما رسیده باشد. اگر آن را نمی‌بینید، دوباره دکمه‌ی شارژ را بزنید."
 CHECKOUT_REFUSED = "این فاکتور معتبر نیست و پرداخت انجام نشد. لطفاً از ربات یک فاکتور تازه بگیرید."
 
 
-def buy_off(support: str) -> str:
-    extra = f" برای شارژ به {support} پیام بدهید." if support else ""
-    return "شارژ کیف پول اینجا هنوز فعال نیست." + extra
+BUY_OFF = "شارژ کیف پول اینجا هنوز فعال نیست."
 
 
 CODE_HELP = "کد فروشگاه را بعد از دستور بنویسید، مثلاً:\n/code myshop"
 CODE_UNKNOWN = "فروشگاهی با این کد پیدا نشد. کد را از فروشنده دوباره بپرسید."
 CODE_NOT_NEW = "این کد برای حساب شما فعال نشد. کد فروشگاه فقط برای کاربران جدید و قبل از ثبت شماره‌ی تلفن است."
 AFTER_SPONSORED = DISCLAIMER + "\n\nاین امتحان هدیه‌ی فروشگاه بود و هزینه‌ای از شما کم نشد."
-NO_SHOP = "فروشگاهی به نام شما ثبت نشده است. برای همکاری به پشتیبانی پیام بدهید."
+NO_SHOP = f"فروشگاهی به نام شما ثبت نشده است. برای همکاری، دکمه‌ی «{M_SUPPORT}» را بزنید."
 
 
 def arrived(name: str, gift: bool) -> str:
@@ -346,10 +346,19 @@ M_HELP = "❓ راهنما"
 M_SHOP = "🏪 فروشگاه من"
 M_PANEL = "🛠 پنل مدیریت"
 MENU_COMMANDS = {M_ME: "/me", M_ITEM: "/item", M_CANCEL: "/cancel", M_WALLET: "/wallet", M_DELETE: "/delete",
-                 M_HELP: "/help", M_SHOP: "/shop", M_PANEL: "/panel",
+                 M_HELP: "/help", M_SUPPORT: "/support", M_SHOP: "/shop", M_PANEL: "/panel",
                  "📷 عکس جدید از خودم": "/me"}  # the last one is still on the screens of older users
 MENU_READY = "دکمه‌ها پایین صفحه آماده‌اند."
-BLOCKED = "دسترسی شما به ربات بسته شده است. برای پیگیری به پشتیبانی پیام بدهید."
+BLOCKED = f"دسترسی شما به ربات بسته شده است. برای پیگیری، دکمه‌ی «{M_SUPPORT}» را بزنید."
+
+SUPPORT_AGAIN = "درخواست شما قبلاً به پشتیبانی رسیده است. لطفاً کمی صبر کنید."
+SUPPORT_FAILED = "درخواستتان به پشتیبانی نرسید. چند دقیقه بعد دوباره دکمه را بزنید."
+
+
+def support_told(has_phone: bool) -> str:
+    return "درخواستتان به پشتیبانی رسید. برای پیگیری " + (
+        "با شماره‌ای که ثبت کرده‌اید با شما تماس می‌گیریم." if has_phone else "در همین پیام‌رسان به شما پیام می‌دهیم.")
+
 
 ADMIN_TITLE = "پنل مدیریت"
 A_STATS = "📊 آمار"
@@ -359,6 +368,7 @@ A_NEWSHOP = "➕ فروشگاه جدید"
 A_GIFT_FREE = "🎁 یک امتحان رایگان"
 A_BLOCK = "⛔ مسدود کردن"
 A_UNBLOCK = "✅ رفع مسدودی"
+A_SHOW = "👤 صفحه‌ی این کاربر"
 A_PAY = "ثبت تسویه"
 A_CONFIRM = "بله، واریز کرده‌ام"
 A_ASK_USER = "شماره‌ی موبایل کاربر یا شناسه‌ی او در همین پیام‌رسان را بفرستید."
@@ -431,3 +441,18 @@ def stats(values: dict) -> str:
 
 def shop_yours(name: str) -> str:
     return f"فروشگاه «{name}» به نام شما ثبت شده است. لینک اختصاصی و پورسانتتان را با دکمه‌ی «{M_SHOP}» ببینید."
+
+
+JOB_STATUS = {"running": "در حال ساخت", "done": "فرستاده شد", "failed": "ناموفق", "rejected": "عکس رد شد"}
+
+
+def support_request(account: int, name: str, username: str, card: str, job, payment, when) -> str:
+    """What the admin gets when a customer asks for help. `when` turns a time into text."""
+    lines = [f"🆘 {account_name(account)} پشتیبانی می‌خواهد.",
+             "نام: " + (name or "نامشخص") + (f" (@{username})" if username else ""), card]
+    if job:
+        lines.append(f"آخرین امتحان: {JOB_STATUS.get(job['status'], job['status'])}، {when(job['created_at'])}"
+                     + (f"\nدلیل: {job['reason']}" if job["reason"] else ""))
+    if payment:
+        lines.append(f"آخرین پرداخت: {fa(payment['toman'])} تومان، {when(payment['created_at'])}")
+    return "\n".join(lines)

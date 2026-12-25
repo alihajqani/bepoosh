@@ -168,13 +168,13 @@ class AdminPanel(Base):
         elif action in ("find", "newshop"):
             self._pending[admin] = action
             self.api.send(admin, texts.A_ASK_USER if action == "find" else texts.A_ASK_SHOP)
-        elif action in ("free", "money", "block", "unblock") and re.fullmatch(r"-?[0-9]+", arg):
+        elif action in ("show", "free", "money", "block", "unblock") and re.fullmatch(r"-?[0-9]+", arg):
             user_id = int(arg)
             if action == "free":
                 self.db.grant(user_id, free=1)
             elif action == "money":
                 self.db.grant(user_id, toman=self.cfg.price_toman)
-            else:
+            elif action in ("block", "unblock"):
                 self.db.set_blocked(user_id, action == "block")
             self.show_user(admin, user_id)
         elif action == "pay" and self.db.shop(arg):

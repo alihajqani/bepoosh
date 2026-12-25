@@ -6,7 +6,7 @@ import unicodedata
 
 from .. import texts
 from ..accounts import raw_id
-from .menu import Menu
+from .menu import SUPPORT, Menu
 from .payments import Payments
 
 IRAN_MOBILE = re.compile(r"^989[0-9]{9}$")
@@ -27,7 +27,7 @@ def iran_mobile(raw: str) -> str | None:
 class Signup(Menu, Payments):
     def ask_phone(self, user_id: int, text: str = texts.ASK_PHONE) -> None:
         self.api.send(user_id, text, markup=self.bottom_keyboard(
-            [[{"text": texts.BTN_PHONE, "request_contact": True}]]))
+            [[{"text": texts.BTN_PHONE, "request_contact": True}], [{"text": texts.M_SUPPORT}]]))
 
     def on_contact(self, user_id: int, contact: dict, forwarded: bool = False) -> None:
         """The number opens a wallet, so it must be proven: the messenger itself names the sender as its owner.
@@ -46,7 +46,7 @@ class Signup(Menu, Payments):
         granted = self.db.verify_phone(user_id, phone)
         user = self.db.user(user_id)
         if user["blocked"]:
-            return self.api.send(user_id, texts.BLOCKED)
+            return self.api.send(user_id, texts.BLOCKED, [SUPPORT])
         if user["id"] == own_wallet:
             self.api.send(user_id, texts.phone_ok(granted), markup=self.keyboard(user_id))
             self.tell_shops(user_id, shops)

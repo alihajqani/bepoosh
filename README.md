@@ -79,6 +79,8 @@ Gifts are not in AvalAI's `remaining_irt`, only in `total_unit`; a package count
 
 Users work with buttons (bottom keyboard and inline). The admin also gets a panel button: numbers, shops (create, record payouts), and per user: add one try-on of money or a free try, block. Money added this way is logged in the `grants` table.
 
+The support button is always in the menu, next to the phone button, and under messages about a failed try-on, an unrecorded payment or a block. A tap sends the admin on both messengers the customer's name, phone, balance, last try-on and last payment, with a button to their page; the admin then calls or writes to them. One request per 10 minutes (a day for someone who is blocked).
+
 ## Run
 
 ```bash
@@ -134,7 +136,7 @@ Known weak spots: a shirt that was tucked in is sometimes shown hanging out, and
 
 ## Alerts to the admin
 
-- A payment that could not be recorded, has no charge id or matches no order: one alert per payment, with its charge id. The user is told to contact support. Fix it by hand from the user's page in the panel.
+- A payment that could not be recorded, has no charge id or matches no order: one alert per payment, with its charge id. The user gets the support button. Fix it by hand from the user's page in the panel.
 - `wallet does not match`: every hour each balance is compared with its top-ups, grants and charges. Money added before the `grants` table existed also shows up here, once per start.
 - AvalAI refused the key or credit, a try-on cost more than 60% of its price, or AvalAI sent no cost.
 
@@ -177,6 +179,7 @@ bepoosh/
     first_look.py    the customer's photo on arrival, going on against our advice
     tryon.py         the job, from a garment photo to the picture or the refund
     sharing.py       a bad result: permission, reward, showing the admin, deleting after a day
+    support.py       the button that calls the admin
     payments.py      wallet page, invoices, money that arrives
     shops.py         shop links and the shop owner's page
     admin.py         the admin's panel and commands

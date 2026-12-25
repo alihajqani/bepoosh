@@ -15,7 +15,6 @@ class Config:
     wallet_token: str = ""
     avalai_key: str = ""  # one key, or several separated by commas
     admin_id: int | None = None
-    support_contact: str = ""
     image_model: str = "gemini-3.1-flash-lite-image"
     vision_model: str = "gemini-3.1-flash-lite"
     price_toman: int = 25_000  # what one try-on costs the user
@@ -37,7 +36,6 @@ class Config:
     avalai_base: str = "https://api.avalai.ir/v1"
     telegram_token: str = ""  # empty = no Telegram bot
     telegram_admin_id: int | None = None
-    telegram_support: str = ""
     telegram_base: str = "https://api.telegram.org"
     telegram_proxy: str = ""
     telegram_gateway_secret: str = ""  # for deploy/telegram-gateway.js, when telegram_base points to it
@@ -54,7 +52,7 @@ def for_telegram(config: Config) -> Config:
     """The same settings as the Telegram bot sees them. It takes no payments: people top up in Bale."""
     admin = config.telegram_admin_id
     return replace(config, admin_id=account_id(TELEGRAM, admin) if admin else None, wallet_token="",
-                   test_topup=False, support_contact=config.telegram_support)
+                   test_topup=False)
 
 
 def parse_topups(text: str) -> tuple[int, ...]:
@@ -117,7 +115,6 @@ def load(env_file: str = ".env") -> Config:
         wallet_token=get("BALE_WALLET_TOKEN", ""),
         avalai_key=get("AVALAI_API_KEY", ""),
         admin_id=int(env["ADMIN_ID"]) if env.get("ADMIN_ID") else None,
-        support_contact=get("SUPPORT_CONTACT", ""),
         image_model=get("IMAGE_MODEL", Config.image_model),
         vision_model=get("VISION_MODEL", Config.vision_model),
         price_toman=int(get("PRICE_TOMAN", str(Config.price_toman))),
@@ -139,7 +136,6 @@ def load(env_file: str = ".env") -> Config:
         avalai_base=get("AVALAI_API_BASE", Config.avalai_base).rstrip("/"),
         telegram_token=get("TELEGRAM_TOKEN", ""),
         telegram_admin_id=int(env["TELEGRAM_ADMIN_ID"]) if env.get("TELEGRAM_ADMIN_ID") else None,
-        telegram_support=get("TELEGRAM_SUPPORT_CONTACT", ""),
         telegram_base=get("TELEGRAM_API_BASE", Config.telegram_base).rstrip("/"),
         telegram_proxy=get("TELEGRAM_PROXY", ""),
         telegram_gateway_secret=get("TELEGRAM_GATEWAY_SECRET", ""),

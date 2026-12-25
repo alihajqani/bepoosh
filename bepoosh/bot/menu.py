@@ -10,9 +10,12 @@ def button(text: str, data: str) -> dict:
     return {"text": text, "callback_data": data}
 
 
+SUPPORT = [button(texts.M_SUPPORT, "support")]  # a row of buttons, under messages about a problem
+
+
 class Menu(Base):
     def menu_rows(self, user_id: int) -> list:
-        rows = [[texts.M_ME, texts.M_ITEM], [texts.M_WALLET, texts.M_DELETE], [texts.M_HELP]]
+        rows = [[texts.M_ME, texts.M_ITEM], [texts.M_WALLET, texts.M_DELETE], [texts.M_SUPPORT, texts.M_HELP]]
         extra = [texts.M_SHOP] if self.db.shops(user_id) else []
         if self.is_admin(user_id):
             extra.append(texts.M_PANEL)

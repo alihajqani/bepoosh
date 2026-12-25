@@ -395,11 +395,10 @@ def test_name_is_asked_until_the_messenger_answers(both, monkeypatch):
 
 def test_telegram_settings(tmp_path):
     env = tmp_path / ".env"
-    env.write_text("TELEGRAM_TOKEN=t\nTELEGRAM_ADMIN_ID=7\nADMIN_ID=9\nBALE_WALLET_TOKEN=w\nSUPPORT_CONTACT=@bale\n"
-                   "TELEGRAM_SUPPORT_CONTACT=@tg\n")
+    env.write_text("TELEGRAM_TOKEN=t\nTELEGRAM_ADMIN_ID=7\nADMIN_ID=9\nBALE_WALLET_TOKEN=w\n")
     cfg = config.load(str(env))
     own = config.for_telegram(cfg)
-    assert (own.admin_id, own.wallet_token, own.support_contact) == (tg(7), "", "@tg")
+    assert (own.admin_id, own.wallet_token) == (tg(7), "")
     assert (cfg.admin_id, cfg.wallet_token) == (9, "w")
 
 
@@ -425,3 +424,13 @@ def test_existing_bale_users_keep_everything_and_can_add_telegram(tmp_path, both
     db.user(tg(70))
     assert db.verify_phone(tg(70), "989123456789") == 0
     assert (db.user(tg(70))["balance"], db.user(tg(70))["id"]) == (30_000, 1)
+
+
+def test_a_request_for_support_reaches_the_admin_on_both_messengers(both):
+    bale, telegram, db = both
+    join(telegram, 70)
+    telegram.handle({"message": msg(70, texts.M_SUPPORT)})
+    for messenger, admin in ((bale.api, ADMIN), (telegram.api, tg(TG_ADMIN))):
+        assert "پشتیبانی می‌خواهد" in messenger.texts(admin)[-1]
+    telegram.handle({"callback_query": {"id": "q", "from": {"id": TG_ADMIN}, "data": f"adm:show:{tg(70)}"}})
+    assert f"adm:block:{tg(70)}" in str(telegram.api.sent[-1][2])

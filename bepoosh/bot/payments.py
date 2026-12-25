@@ -3,14 +3,14 @@ from __future__ import annotations
 
 from .. import texts
 from .base import Base
-from .menu import button
+from .menu import SUPPORT, button
 
 
 class Payments(Base):
     def show_wallet(self, user_id: int, intro: str | None = None) -> None:
         user, price, on = self.db.user(user_id), self.cfg.price_toman, bool(self.cfg.wallet_token)
         elsewhere = None if on else self.pay_elsewhere(texts.BTN_TOPUP_BALE)
-        text = texts.wallet(user["free"], user["balance"], price, on, self.cfg.support_contact, bool(elsewhere))
+        text = texts.wallet(user["free"], user["balance"], price, on, bool(elsewhere))
         if intro:
             text = intro + "\n\n" + text
         rows = [[button(texts.topup_label(t, price), f"topup:{i}")]
@@ -29,7 +29,7 @@ class Payments(Base):
 
     def send_invoice(self, user_id: int, index: int) -> None:
         if not self.cfg.wallet_token or not 0 <= index < len(self.cfg.topups):
-            return self.api.send(user_id, texts.buy_off(self.cfg.support_contact))
+            return self.api.send(user_id, texts.BUY_OFF)
         toman, price = self.cfg.topups[index], self.cfg.price_toman
         payload, rial = self.db.new_order(user_id, toman)
         self.ask_payment(user_id, texts.TOPUP_TITLE, texts.topup_description(toman, price), payload, rial)
@@ -72,4 +72,4 @@ class Payments(Base):
         """Someone paid and got nothing: tell both sides. Each payment has its own alert key, so none is muted."""
         charge = payment.get("telegram_payment_charge_id") or payment.get("provider_payment_charge_id")
         self.alert(f"payment:{user_id}:{charge}", f"payment {charge} of user {user_id} {problem}: {payment}")
-        self._safe_send(user_id, texts.payment_problem(self.cfg.support_contact))
+        self._safe_send(user_id, texts.PAYMENT_PROBLEM, [SUPPORT])

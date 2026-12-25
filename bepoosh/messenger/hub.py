@@ -21,18 +21,22 @@ class Hub:
         self.payers: list[str] = []  # platforms where the wallet can be topped up
         self.held: dict = {}  # account -> photos that wait for "go on with this one" (bot/first_look.py)
         self.unsorted: dict = {}  # token -> a photo that waits for "is this you or a garment?" (bot/steps.py)
+        self.helped: dict[int, float] = {}  # wallet -> when it last asked for support (bot/support.py)
         self._alerted: dict[str, float] = {}
         self._lock = threading.Lock()
 
-    def send(self, account: int, text: str, buttons: list | None = None) -> None:
-        """Best effort, on whichever messenger the account belongs to."""
+    def send(self, account: int, text: str, buttons: list | None = None) -> bool:
+        """Best effort, on whichever messenger the account belongs to. True if it arrived there."""
         client = self.clients.get(platform_of(account))
         if not client:
-            return log.warning("no messenger for %s", account)
+            log.warning("no messenger for %s", account)
+            return False
         try:
             client.send(account, text, buttons)
+            return True
         except MessengerError as error:
             log.warning("send to %s failed: %s", account, error)
+            return False
 
     def muted(self, key: str) -> bool:
         """True if this alert already went out within the hour, so an outage cannot flood the chat."""

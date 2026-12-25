@@ -6,7 +6,7 @@ import re
 import time
 
 from .. import texts
-from .menu import button
+from .menu import SUPPORT, button
 from .payments import Payments
 
 CODE = re.compile(r"^[a-z0-9_]{3,20}$")
@@ -25,7 +25,7 @@ class Shops(Payments):
     def show_shop(self, user_id: int) -> None:
         shops = self.db.shops(user_id)
         if not shops:
-            return self.api.send(user_id, texts.NO_SHOP)
+            return self.api.send(user_id, texts.NO_SHOP, [SUPPORT])
         for shop in shops:
             days = max(0, math.ceil((shop["expires_at"] - time.time()) / 86400))
             text = texts.shop_panel(

@@ -5,15 +5,16 @@ from .. import texts
 from ..accounts import raw_id
 from ..messenger import MessengerError
 from .admin import AdminPanel, forward_source
-from .menu import button
+from .menu import SUPPORT, button
 from .polling import Polling
 from .shops import Shops
 from .signup import Signup
 from .steps import ITEM, PERSON
+from .support import Support
 from .tryon import TryOns
 
 
-class Bot(Polling, Signup, TryOns, Shops, AdminPanel):
+class Bot(Polling, Signup, TryOns, Shops, AdminPanel, Support):
     """`user_id` in every handler is an account id (see accounts.py). Each parent class is one file of this folder."""
 
     def handle(self, update: dict) -> None:
@@ -38,8 +39,10 @@ class Bot(Polling, Signup, TryOns, Shops, AdminPanel):
             return self.api.send(user_id, str(raw_id(user_id)))
         if command == "/stats" and self.is_admin(user_id):
             return self.api.send(user_id, "\n".join(f"{k}: {v}" for k, v in self.db.stats().items()))
+        if command == "/support":
+            return self.ask_support(user_id, msg["from"])
         if user["blocked"]:
-            return self.api.send(user_id, texts.BLOCKED)
+            return self.api.send(user_id, texts.BLOCKED, [SUPPORT])
         if self.is_admin(user_id):
             if self.shop_from_message(user_id, msg):
                 return
@@ -100,8 +103,10 @@ class Bot(Polling, Signup, TryOns, Shops, AdminPanel):
         except MessengerError:
             pass
         user = self.db.user(user_id)
+        if data in ("support", "cmd:/support"):
+            return self.ask_support(user_id, query["from"])
         if user["blocked"]:
-            return self.api.send(user_id, texts.BLOCKED)
+            return self.api.send(user_id, texts.BLOCKED, [SUPPORT])
         if data.startswith("adm:"):
             return self.admin_button(user_id, data)
         if data.startswith("cmd:") and data[4:] in texts.MENU_COMMANDS.values():

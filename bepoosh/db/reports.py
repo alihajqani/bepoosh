@@ -1,6 +1,8 @@
 """The hourly check of every wallet, and the admin's numbers."""
 from __future__ import annotations
 
+import sqlite3
+
 from .base import Base, day_start
 
 
@@ -15,6 +17,16 @@ class Reports(Base):
                 "UNION ALL SELECT user_id, charged FROM jobs WHERE status IN ('running','done')) "
                 "GROUP BY id HAVING SUM(left_over)<>0").fetchall()
         return [row["id"] for row in rows]
+
+    def last_job(self, account: int) -> sqlite3.Row | None:
+        with self._lock:
+            return self._one("SELECT status, reason, created_at FROM jobs WHERE user_id=? ORDER BY id DESC LIMIT 1",
+                             self._wallet(self._conn, account))
+
+    def last_payment(self, account: int) -> sqlite3.Row | None:
+        with self._lock:
+            return self._one("SELECT toman, created_at FROM payments WHERE user_id=? ORDER BY created_at DESC LIMIT 1",
+                             self._wallet(self._conn, account))
 
     def add_look_cost(self, toman: int) -> None:
         """The first look at a photo of a person is paid before there is a job to put its cost on."""

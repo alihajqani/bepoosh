@@ -70,8 +70,8 @@ def test_payment_that_cannot_be_recorded_reaches_admin_and_user(env, monkeypatch
     db.pay = fail(99, sqlite3.OperationalError("disk full"), db.pay)
     run_batches(bot, [update])
     assert "lost-1" in bale.texts(ADMIN)[-1] and "check the balance" in bale.texts(ADMIN)[-1]
-    assert bale.texts(1)[-1] == texts.payment_problem("")
-    assert "ثبت شد" not in texts.payment_problem("")  # it was not recorded: do not say it was
+    assert bale.texts(1)[-1] == texts.PAYMENT_PROBLEM
+    assert "ثبت شد" not in texts.PAYMENT_PROBLEM  # it was not recorded: do not say it was
 
 
 def test_every_payment_problem_alerts_even_within_the_hour(env):
@@ -80,7 +80,7 @@ def test_every_payment_problem_alerts_even_within_the_hour(env):
         bot.on_paid(user, {"invoice_payload": "x", "total_amount": 5, "telegram_payment_charge_id": f"c{user}"})
     bot.on_paid(3, {"invoice_payload": "x", "total_amount": 5})  # no charge id at all
     assert len(bale.texts(ADMIN)) == 3
-    assert bale.texts(3)[-1] == texts.payment_problem("")
+    assert bale.texts(3)[-1] == texts.PAYMENT_PROBLEM
 
 
 def test_refused_checkout_does_not_claim_the_money_was_taken(env):
