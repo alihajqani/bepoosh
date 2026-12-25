@@ -9,7 +9,7 @@ import pytest
 from bepoosh.accounts import TELEGRAM, account_id
 from bepoosh.ai.keys import RateLimit
 from bepoosh.ai.provider import Provider
-from bepoosh.ai.replies import Cost, ProviderError
+from bepoosh.ai.replies import Check, Cost, ProviderError
 from bepoosh.messenger import Messenger, MessengerError
 from helpers import SCRIPT, SEEN, image_reply, jpeg
 
@@ -71,11 +71,10 @@ def test_cost_comes_back_with_the_image_and_the_check(server):
     cost = {"estimated_cost": {"unit": "0.03", "irt": 9000.4}}
     SCRIPT.append((200, {**image_reply(), **cost}))
     assert Provider("K", server, "m", "v").try_on(jpeg(), jpeg()).cost == Cost(0.03, 9000)
-    check = {"choices": [{"message": {"content": '{"person":"ok","garment":"ok"}'}}],
+    check = {"choices": [{"message": {"content": '{"person":"ok"}'}}],
              "estimated_cost": {"unit": "0.0006", "irt": 190.0}}
     SCRIPT.append((200, check))
-    verdict = Provider("K", server, "m", "v").check(jpeg(), jpeg())
-    assert verdict.ok and verdict.cost == Cost(0.0006, 190)
+    assert Provider("K", server, "m", "v").check_person(jpeg()) == Check(cost=Cost(0.0006, 190))
 
 
 def test_rate_limit_spaces_requests_in_a_window(monkeypatch):

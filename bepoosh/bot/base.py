@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from ..accounts import BALE, account_id, platform_of
@@ -27,6 +28,10 @@ class Base:
         self._pending: dict[int, str] = {}  # panel questions waiting for the admin's answer
         self.cfg, self.api, self.db, self.ai = config, api, db, ai
         self.pool = ThreadPoolExecutor(max_workers=config.workers)
+        self.quick = ThreadPoolExecutor(max_workers=1)  # first looks, which must not wait behind whole try-ons
+        self._working: dict[int, str] = {}  # account -> the photo of the person in its open job
+        self._held = self.hub.held
+        self._looks, self._looks_day = Counter(), 0  # first looks per account today
         self._unbalanced: set[int] = set()  # wallets already reported
 
     def account(self, raw: int) -> int:

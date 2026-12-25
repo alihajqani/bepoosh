@@ -1,4 +1,4 @@
-from helpers import paid, ready, reserve
+from helpers import later, paid, ready, reserve
 
 
 def test_free_trials_come_with_the_phone_then_no_credit(db):
@@ -101,10 +101,18 @@ def test_recover_refunds_stuck_jobs(db):
 def test_old_person_photo_is_forgotten(db, monkeypatch):
     db.user(1)
     db.set_person(1, "f")
-    import time
-    real = time.time
-    monkeypatch.setattr(time, "time", lambda: real() + 25 * 3600)
+    later(monkeypatch, 9 * 60)
     db.forget_old_photos()
+    assert db.user(1)["person_file"] == "f"
+    later(monkeypatch, 2 * 60)
+    db.forget_old_photos()
+    assert db._one("SELECT person_file FROM accounts")[0] is None
+
+
+def test_an_old_photo_is_not_used_even_before_it_is_cleaned_up(db, monkeypatch):
+    db.user(1)
+    db.set_person(1, "f")
+    later(monkeypatch, 11 * 60)
     assert db.user(1)["person_file"] is None
 
 

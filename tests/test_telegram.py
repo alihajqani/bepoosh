@@ -11,7 +11,7 @@ from bepoosh.bot.signup import iran_mobile
 from bepoosh.config import Config
 from bepoosh.db import DB
 from bepoosh.messenger import Hub, MessengerError
-from helpers import ADMIN, FakeMessenger, Stop, accept, jpeg, msg, press, share_phone, top_up, try_on
+from helpers import ADMIN, FakeMessenger, Stop, accept, inline, msg, photo, press, share_phone, top_up, try_on
 
 PHONE = "+98 912 345 6789"
 TG_ADMIN = 888
@@ -29,9 +29,9 @@ def both(cfg, db, env):
     settings = Config(**{**cfg.__dict__, "telegram_token": "T", "telegram_admin_id": TG_ADMIN})
     for platform, own in ((BALE, settings), (TELEGRAM, config.for_telegram(settings))):
         client = FakeMessenger()
-        client.files = {"p1": jpeg(), "g1": jpeg(color="blue"), "g2": jpeg(color="green")}
+        client.files = {"p1": photo(), "g1": photo(color="blue"), "g2": photo(color="green")}
         bot = Bot(own, client, db, ai, f"bepoosh_{platform}", platform, hub)
-        bot.pool = type("Inline", (), {"submit": staticmethod(lambda fn, *a: fn(*a))})()
+        inline(bot)
         bots.append(bot)
     return bots[0], bots[1], db
 

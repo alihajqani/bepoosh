@@ -13,6 +13,7 @@ from .schema import ADDED_COLUMNS, SCHEMA
 
 log = logging.getLogger("bepoosh")
 DAY = 24 * 3600
+PERSON_TTL = 600  # seconds a customer's photo is remembered; texts.py tells them so
 PLAN_SECONDS = 30 * DAY
 TEHRAN = 3.5 * 3600  # UTC+3:30 all year: Iran dropped daylight saving time in 2022
 
@@ -46,8 +47,8 @@ class Base:
     def _add_accounts(self) -> None:
         """Give every user from before Telegram their Bale account."""
         with self._tx() as c:
-            c.execute("INSERT OR IGNORE INTO accounts SELECT id, id, created_at, consent_at, person_file, person_at "
-                      "FROM users")
+            c.execute("INSERT OR IGNORE INTO accounts(id, user_id, created_at, consent_at, person_file, person_at) "
+                      "SELECT id, id, created_at, consent_at, person_file, person_at FROM users")
             c.execute("UPDATE users SET person_file=NULL, person_at=NULL WHERE person_file IS NOT NULL")
             shared = c.execute("SELECT COUNT(*) FROM users u JOIN phones p USING(phone) "
                                "WHERE p.user_id<>u.id").fetchone()[0]

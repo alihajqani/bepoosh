@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import config
 from .accounts import TELEGRAM
+from .ai.first_look import weak_spot
 from .ai.framing import View
 from .ai.photos import prepare
 from .ai.provider import Provider
@@ -31,16 +32,17 @@ def try_files(person: str, garment: str, out: str) -> int:
     ai = provider(cfg)
     p, g = prepare(Path(person).read_bytes()), prepare(Path(garment).read_bytes())
     try:
-        verdict = ai.check(p, g)
-        print("check:", verdict)
-        if not verdict.ok:
+        body, item = ai.check_person(p), ai.check_item(g)
+        for name, photo, check in (("person", p, body), ("item", g, item)):
+            print(f"{name}: {check.problem}, advice: {check.advice or weak_spot(photo) or 'none'}, box: {check.box}")
+        if "ok" != body.problem or "ok" != item.problem:
             return 1
-        view = View(p, verdict.body)
-        result = ai.try_on(view.photo, g, view.body_width, verdict.item)
+        view = View(p, body.box)
+        result = ai.try_on(view.photo, g, view.body_width, item.box)
         Path(out).write_bytes(view.put_back(result.image))
         found, extra = ai.flaws(view.photo, result.image, g, view.body_width)
         print("quality:", ", ".join(found) or "nothing wrong found")
-        print(f"cost: check {verdict.cost.toman} toman, try-on {result.cost.toman} toman, "
+        print(f"cost: check {(body.cost + item.cost).toman} toman, try-on {result.cost.toman} toman, "
               f"quality {extra.toman} toman (AvalAI estimate)")
     except ProviderError as error:
         print("provider error:", error)

@@ -8,8 +8,10 @@ from dataclasses import dataclass
 
 from .photos import Box
 
-PERSON_PROBLEMS = {"none", "multiple", "minor", "explicit"}
-GARMENT_PROBLEMS = {"none", "underwear", "explicit"}
+# What the first look can say about the photo of the person and of the garment.
+PROBLEMS = {"person": {"none", "multiple", "minor", "explicit"}, "garment": {"none", "underwear", "explicit"}}
+ADVICE = {"person": {"cut", "turned", "covered", "unclear"}, "garment": {"several", "cut", "covered", "unclear"}}
+FREE_ADVICE = {"small", "dark", "blurry"}  # found without AI, so such a photo was not checked for problems yet
 
 
 class ProviderError(Exception):
@@ -31,16 +33,22 @@ class Cost:
 
 
 @dataclass(frozen=True)
-class Verdict:
-    person: str = "ok"
-    garment: str = "ok"
+class Check:
+    """What the first look saw in one photo."""
+    problem: str = "ok"  # anything else: we may not or cannot work on it
+    advice: str = ""  # it can be used, but a better photo would give a better picture
+    box: Box | None = None  # where the person or the garment is: left, top, right, bottom (0-1), if known
     cost: Cost = Cost()
-    body: Box | None = None  # the customer: left, top, right, bottom (0-1), if known
-    item: Box | None = None  # the garment in its own photo, the same way
+    warned: bool = False  # the customer heard our advice and went on: they get and pay for the picture, good or not
 
     @property
-    def ok(self) -> bool:
-        return self.person == "ok" and self.garment == "ok"
+    def fine(self) -> bool:
+        return self.problem == "ok" and not self.advice
+
+    @property
+    def safe(self) -> bool:
+        """The AI has seen it and found no problem, whatever we advise about it."""
+        return self.problem == "ok" and self.advice not in FREE_ADVICE
 
 
 @dataclass(frozen=True)
@@ -74,15 +82,14 @@ def parse_box(box) -> Box | None:
     return (left, top, right, bottom) if inside and right - left >= 0.05 and bottom - top >= 0.1 else None
 
 
-def parse_verdict(text: str) -> Verdict:
-    """Fail closed: anything unreadable or unknown counts as a problem."""
+def parse_check(text: str, kind: str) -> Check:
+    """`kind`: "person" or "garment". An unknown problem is an error (fail closed), unknown advice is no advice."""
     data = read_json(text)
-    person, garment = data.get("person"), data.get("garment")
-    if person != "ok" and person not in PERSON_PROBLEMS:
+    problem, advice = data.get(kind), data.get("photo")
+    if not isinstance(problem, str) or problem != "ok" and problem not in PROBLEMS[kind]:
         raise ProviderError("bad", "check reply not understood")
-    if garment != "ok" and garment not in GARMENT_PROBLEMS:
-        raise ProviderError("bad", "check reply not understood")
-    return Verdict(person, garment, body=parse_box(data.get("body")), item=parse_box(data.get("item")))
+    known = isinstance(advice, str) and advice in ADVICE[kind]
+    return Check(problem, advice if known else "", parse_box(data.get("box")))
 
 
 def parse_image(reply: dict) -> bytes:

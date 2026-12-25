@@ -1,4 +1,4 @@
-"""AvalAI client: a safety check on the two photos, the try-on image, then a check that it is still the same person."""
+"""AvalAI client: a cheap check of each photo, the try-on image, then a check that it is still the same person."""
 from __future__ import annotations
 
 import base64
@@ -12,9 +12,8 @@ from . import quality
 from .framing import fit_item
 from .keys import Key, Keys
 from .photos import BadImage, Box, nearest_ratio, prepare
-from .prompts import CHECK_PROMPT, QUALITY_PROMPT, TRY_ON_PROMPT
-from .replies import (Cost, ProviderError, TryOn, Verdict, message_text, parse_cost, parse_image, parse_verdict,
-                      read_json)
+from .prompts import ITEM_PROMPT, PERSON_PROMPT, QUALITY_PROMPT, TRY_ON_PROMPT
+from .replies import Check, Cost, ProviderError, TryOn, message_text, parse_check, parse_cost, parse_image, read_json
 
 log = logging.getLogger("bepoosh")
 
@@ -82,17 +81,21 @@ class Provider:
                 time.sleep(3)
         raise last  # type: ignore[misc]
 
-    def check(self, person: bytes, garment: bytes) -> Verdict:
+    def check_person(self, photo: bytes) -> Check:
+        return self._check(photo, PERSON_PROMPT, "person")
+
+    def check_item(self, photo: bytes) -> Check:
+        return self._check(photo, ITEM_PROMPT, "garment")
+
+    def _check(self, photo: bytes, prompt: str, kind: str) -> Check:
         reply = self._post({
             "model": self.vision_model,
             "temperature": 0,
             "messages": [{"role": "user", "content": [
-                {"type": "text", "text": CHECK_PROMPT},
-                {"type": "image_url", "image_url": {"url": data_url(person)}},
-                {"type": "image_url", "image_url": {"url": data_url(garment)}}]}],
-        }, timeout=60)
-        verdict = parse_verdict(message_text(reply))
-        return replace(verdict, cost=parse_cost(reply))
+                {"type": "text", "text": prompt},
+                {"type": "image_url", "image_url": {"url": data_url(photo)}}]}],
+        }, timeout=30)
+        return replace(parse_check(message_text(reply), kind), cost=parse_cost(reply))
 
     def try_on(self, person: bytes, garment: bytes, body_width: float | None = None,
                item: Box | None = None) -> TryOn:
@@ -110,14 +113,15 @@ class Provider:
         return TryOn(parse_image(reply), parse_cost(reply))
 
     def flaws(self, person: bytes, picture: bytes, garment: bytes,
-              body_width: float | None = None) -> tuple[list[str], Cost]:
+              body_width: float | None = None, ask_anyway: bool = False) -> tuple[list[str], Cost]:
         """What is wrong with a finished try-on, and what asking cost. Empty when nothing was found.
 
         The vision model misses a body that grew wider, so pixels decide that, for free and first.
         If the check itself fails, the picture counts as good: it is already made and paid for.
+        `ask_anyway`: a wider body does not settle it, because this picture may be sent all the same.
         """
         found = quality.flaws(person, picture, body_width)
-        if found:
+        if found and not ask_anyway:
             return found, Cost()
         try:
             reply = self._post({
@@ -132,5 +136,5 @@ class Provider:
             answer = read_json(message_text(reply))
         except (ProviderError, BadImage) as error:
             log.warning("quality check failed, the picture is sent as it is: %s", error)
-            return [], Cost()
-        return [name for name in quality.FLAWS if answer.get(name) == "changed"], parse_cost(reply)
+            return found, Cost()
+        return found + [name for name in quality.FLAWS if answer.get(name) == "changed"], parse_cost(reply)

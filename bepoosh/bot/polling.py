@@ -7,6 +7,7 @@ import time
 
 from .. import texts
 from ..accounts import platform_of
+from ..db.base import PERSON_TTL
 from .payments import Payments
 from .sharing import Sharing
 
@@ -40,8 +41,13 @@ class Polling(Payments, Sharing):
         self.connect()
         for user_id in interrupted:
             self._safe_send(user_id, texts.RESTARTED)
+        for user_id in self.db.cut_off_looks():
+            if platform_of(user_id) == self.platform and user_id not in interrupted:
+                self._safe_send(user_id, texts.GOT_PERSON)
         offset, last_cleanup, delay = self.db.offset(self.platform), 0.0, 1
         while True:
+            if housekeeper:
+                self.forget_photos()
             try:
                 updates = self.api.updates(offset)
                 delay = 1
@@ -89,8 +95,18 @@ class Polling(Payments, Sharing):
         elif user_id and (query or (msg.get("chat") or {}).get("type", "private") == "private"):
             self._safe_send(self.account(user_id), notice)
 
+    def forget_photos(self) -> None:
+        """Runs before every request for updates, so at least about once a minute."""
+        try:
+            self.db.forget_old_photos()
+            self.db.forget_old_samples()
+        except Exception:
+            log.exception("old photos not forgotten")
+        for account, held in list(self._held.items()):
+            if time.time() - held.at > PERSON_TTL:
+                self._held.pop(account, None)
+
     def housekeeping(self) -> None:
-        self.db.forget_old_photos()
         unbalanced = set(self.db.unbalanced())
         if unbalanced - self._unbalanced:
             self.alert(f"ledger:{sorted(unbalanced)}",

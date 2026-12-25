@@ -1,4 +1,4 @@
-"""Reading only: the hourly check of every wallet, and the admin's numbers."""
+"""The hourly check of every wallet, and the admin's numbers."""
 from __future__ import annotations
 
 from .base import Base, day_start
@@ -15,6 +15,12 @@ class Reports(Base):
                 "UNION ALL SELECT user_id, charged FROM jobs WHERE status IN ('running','done')) "
                 "GROUP BY id HAVING SUM(left_over)<>0").fetchall()
         return [row["id"] for row in rows]
+
+    def add_look_cost(self, toman: int) -> None:
+        """The first look at a photo of a person is paid before there is a job to put its cost on."""
+        with self._tx() as c:
+            c.execute("INSERT INTO meta VALUES('looks_toman', ?) "
+                      "ON CONFLICT(key) DO UPDATE SET value = value + excluded.value", (toman,))
 
     def stats(self) -> dict[str, int]:
         one = lambda sql, *a: self._one(sql, *a)[0] or 0  # noqa: E731
@@ -37,5 +43,6 @@ class Reports(Base):
                                    + one("SELECT SUM(commission) FROM jobs") - one("SELECT SUM(toman) FROM payouts"),
             "wallets_toman": one("SELECT SUM(balance) FROM users"),
             "earned_toman": one("SELECT SUM(charged) FROM jobs WHERE status='done'"),
-            "provider_cost_toman": one("SELECT SUM(cost_toman) FROM jobs"),
+            "provider_cost_toman": one("SELECT SUM(cost_toman) FROM jobs")
+                                   + one("SELECT SUM(value) FROM meta WHERE key='looks_toman'"),
         }

@@ -2,11 +2,12 @@
 import base64
 import io
 import json
+import time
 from http.server import BaseHTTPRequestHandler
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
-from bepoosh.ai.replies import Cost, TryOn, Verdict
+from bepoosh.ai.replies import Check, Cost, TryOn
 from bepoosh.messenger import MessengerError
 
 ADMIN = 999
@@ -18,6 +19,22 @@ def jpeg(size=(600, 800), color="red") -> bytes:
     out = io.BytesIO()
     Image.new("RGB", size, color).save(out, "JPEG")
     return out.getvalue()
+
+
+def photo(size=(600, 800), color="red") -> bytes:
+    """A sharp, bright picture, which passes the free part of the first look."""
+    image = Image.new("RGB", size, color)
+    draw = ImageDraw.Draw(image)
+    for x in range(0, size[0], 40):
+        draw.rectangle((x, 0, x + 18, size[1]), fill="white")
+    out = io.BytesIO()
+    image.save(out, "JPEG")
+    return out.getvalue()
+
+
+def inline(bot):
+    """Run the bot's background work at once."""
+    bot.pool = bot.quick = type("Inline", (), {"submit": staticmethod(lambda fn, *a: fn(*a))})()
 
 
 class FakeMessenger:
@@ -58,18 +75,25 @@ class FakeMessenger:
 
 class FakeAI:
     def __init__(self):
-        self.verdict, self.error = Verdict(cost=Cost(0.0006, 190)), None
+        self.person, self.item = Check(cost=Cost(0.0003, 95)), Check(cost=Cost(0.0003, 95))  # what it sees
+        self.error = None
         self.result = TryOn(b"RESULT", Cost(0.0347, 10_084))
-        self.checked = 0
+        self.checked = []  # "person" or "item" for each request
         self.made = 0
         self.flaw_list = []  # what the quality check finds in each picture; empty = all good
         self.flaw_cost = Cost()
 
-    def check(self, person, garment):
-        self.checked += 1
+    def check_person(self, photo):
+        return self._check("person", self.person)
+
+    def check_item(self, photo):
+        return self._check("item", self.item)
+
+    def _check(self, name, answer):
+        self.checked.append(name)
         if self.error:
             raise self.error
-        return self.verdict
+        return answer
 
     def try_on(self, person, garment, body_width=None, item=None):
         self.asked_width, self.asked_item = body_width, item
@@ -78,8 +102,8 @@ class FakeAI:
         self.made += 1
         return self.result
 
-    def flaws(self, person, picture, garment, body_width=None):
-        self.compared_with = garment
+    def flaws(self, person, picture, garment, body_width=None, ask_anyway=False):
+        self.compared_with, self.asked_anyway = garment, ask_anyway
         return (self.flaw_list.pop(0) if self.flaw_list else []), self.flaw_cost
 
 
@@ -138,6 +162,12 @@ def msg(user, text=None, photo=None, **extra):
     return m
 
 
+def later(monkeypatch, seconds):
+    """Move the clock."""
+    now = time.time() + seconds
+    monkeypatch.setattr("time.time", lambda: now)
+
+
 def press(bot, user, data):
     bot.handle({"callback_query": {"id": "q", "from": {"id": user}, "data": data}})
 
@@ -176,6 +206,24 @@ def top_up(bot, db, user=1, index=0, charge="ch1"):
 def try_on(bot, user=1, person="p1", garment="g1"):
     bot.handle({"message": msg(user, photo=person)})
     bot.handle({"message": msg(user, photo=garment)})
+
+
+def send(bot, name, user=1):
+    bot.handle({"message": msg(user, photo=name)})
+
+
+def go_on(bale):
+    """The data of the last "go on with this photo" button."""
+    return [b["callback_data"] for _, _, rows in bale.sent for row in rows or [] for b in row
+            if b.get("callback_data", "").startswith("anyway:")][-1]
+
+
+def paying(env):
+    bot, bale, ai, db = env
+    consent(bot)
+    db.grant(1, free=-2)
+    top_up(bot, db)
+    return bot, bale, ai, db
 
 
 # ---- on the database alone

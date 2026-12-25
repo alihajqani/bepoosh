@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 # Columns added after the first version; added to an existing database on start.
 ADDED_COLUMNS = {
+    "accounts": ("person_check TEXT",),  # JSON from the first look at person_file; empty = not looked at yet
     "users": ("ref TEXT", "ref_at REAL", "blocked INTEGER NOT NULL DEFAULT 0"),
     "jobs": ("shop TEXT", "ref TEXT", "commission INTEGER NOT NULL DEFAULT 0",
              "account INTEGER"),

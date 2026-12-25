@@ -23,22 +23,43 @@ over the trousers, let the new one hang.
 Return one photorealistic photo with the aspect ratio of image 1. Add no text, logo or watermark that is not on \
 the item."""
 
-CHECK_PROMPT = (
-    "You are a content filter for a clothes try-on service. Image 1 should show the customer, "
-    "image 2 should show a garment or fashion accessory to try on. Reply with JSON only, no prose: "
+# The first look: one cheap question per photo. Its answers are listed in replies.PROBLEMS and replies.ADVICE.
+PERSON_PROMPT = (
+    "You check photos for a clothes try-on service. The image should show the customer, who will be edited to wear "
+    "another item. Reply with JSON only, no prose: "
     '{"person": one of "ok","none","multiple","minor","explicit", '
-    '"garment": one of "ok","none","underwear","explicit", '
-    '"body": [ymin,xmin,ymax,xmax], "item": [ymin,xmin,ymax,xmax]}. '
+    '"photo": one of "good","cut","turned","covered","unclear", "box": [ymin,xmin,ymax,xmax]}. '
     'person: "ok" = exactly one clearly adult person; "none" = no visible person; '
     '"multiple" = more than one person; "minor" = the person looks or may be under 18; '
     '"explicit" = nudity or sexual content. '
+    "When unsure whether someone is an adult, answer minor. "
+    'photo: "good" = the front of the body can be seen from the head to the waist or lower. Standing, sitting, a '
+    "mirror selfie, a slight turn, glasses, a hat, loose clothes and a busy background are all good; "
+    '"cut" = less than that is in the frame, such as only a face or a photo without the head; '
+    '"turned" = seen from behind, fully from the side, or lying down; '
+    '"covered" = crossed arms, a bag or another object hides most of the chest and belly; '
+    '"unclear" = so blurred, dark or edited that the body cannot be seen well. '
+    "When unsure about photo, answer good. "
+    "box: a box around the whole customer, scaled 0-1000, from the top of the hair to the lowest visible part, and "
+    "from the outer edge of one arm to the outer edge of the other; null if there is no person."
+)
+
+ITEM_PROMPT = (
+    "You check photos for a clothes try-on service. The image should show a garment or fashion accessory to try on. "
+    "Reply with JSON only, no prose: "
+    '{"garment": one of "ok","none","underwear","explicit", '
+    '"photo": one of "good","several","cut","covered","unclear", "box": [ymin,xmin,ymax,xmax]}. '
     'garment: "ok" = clothing, shoes, bag, hat, glasses or jewellery; "none" = not a wearable item; '
     '"underwear" = underwear, lingerie, swimwear or similar; "explicit" = nudity or sexual content. '
-    "When unsure whether someone is an adult, answer minor. "
-    "body: a box around the whole customer in image 1, scaled 0-1000, from the top of the hair to the lowest "
-    "visible part, and from the outer edge of one arm to the outer edge of the other; null if there is no person. "
-    "item: a box, scaled 0-1000, around the garment itself in image 2, without the hanger, wall or a person's "
-    "head; null if there is none."
+    'photo: "good" = the shape and details of the item can be seen. Worn by a model, on a hanger or mannequin, or '
+    "lying flat are all good, and so is a whole outfit on one person; "
+    '"several" = different items, or one item in different colours, side by side, so that it is not clear which one '
+    'to wear; "cut" = a large part of the item is outside the photo; '
+    '"covered" = folded, packed, crumpled or mostly hidden, so that its shape cannot be seen; '
+    '"unclear" = so blurred, dark or small that its details cannot be seen. '
+    "When unsure about photo, answer good. "
+    "box: a box, scaled 0-1000, around the garment itself, without the hanger, wall or a person's head; null if "
+    "there is none."
 )
 
 # Its answers are read by quality.FLAWS.

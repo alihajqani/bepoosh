@@ -19,6 +19,7 @@ class Hub:
         self.names: dict[str, str] = {}  # platform -> bot username, once known
         self.admins: list[int] = []
         self.payers: list[str] = []  # platforms where the wallet can be topped up
+        self.held: dict = {}  # account -> photos that wait for "go on with this one" (bot/first_look.py)
         self._alerted: dict[str, float] = {}
         self._lock = threading.Lock()
 

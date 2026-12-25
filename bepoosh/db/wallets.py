@@ -5,9 +5,7 @@ import sqlite3
 import time
 
 from ..accounts import BALE, account_id
-from .base import DAY, Base
-
-PERSON_TTL = DAY  # the customer's photo is remembered this long
+from .base import PERSON_TTL, Base
 
 
 class Wallets(Base):
@@ -18,9 +16,11 @@ class Wallets(Base):
             if c.execute("INSERT OR IGNORE INTO accounts(id, user_id, created_at) VALUES(?,?,?)",
                          (account, account, now)).rowcount:
                 c.execute("INSERT INTO users(id, created_at) VALUES(?,?)", (account, now))
+            self._forget_expired(c)
             return c.execute(
-                "SELECT a.consent_at, a.person_file, a.person_at, u.id, u.created_at, u.phone, u.phone_at, u.free, "
-                "u.balance, u.ref, u.ref_at, u.blocked FROM accounts a JOIN users u ON u.id=a.user_id WHERE a.id=?",
+                "SELECT a.consent_at, a.person_file, a.person_at, a.person_check, u.id, u.created_at, u.phone, "
+                "u.phone_at, u.free, u.balance, u.ref, u.ref_at, u.blocked "
+                "FROM accounts a JOIN users u ON u.id=a.user_id WHERE a.id=?",
                 (account,)).fetchone()
 
     def accounts(self, account: int) -> list[int]:
@@ -71,19 +71,36 @@ class Wallets(Base):
 
     def set_person(self, user_id: int, file_id: str | None) -> None:
         with self._tx() as c:
-            c.execute("UPDATE accounts SET person_file=?, person_at=? WHERE id=?",
+            c.execute("UPDATE accounts SET person_file=?, person_at=?, person_check=NULL WHERE id=?",
                       (file_id, time.time() if file_id else None, user_id))
+
+    def keep_check(self, user_id: int, file_id: str, check: str) -> None:
+        """Remember what the first look saw, unless the photo has changed since."""
+        with self._tx() as c:
+            c.execute("UPDATE accounts SET person_check=? WHERE id=? AND person_file=?", (check, user_id, file_id))
+
+    def cut_off_looks(self) -> list[int]:
+        """Accounts whose photo is still here and who may be waiting to hear about it, after a stop."""
+        with self._lock:
+            return [row["id"] for row in self._conn.execute(
+                "SELECT id FROM accounts WHERE person_check IS NULL AND person_file IS NOT NULL AND person_at > ?",
+                (time.time() - PERSON_TTL,))]
 
     def forget_person(self, user_id: int, file_id: str) -> None:
         """Drop this photo only: the user may have sent a newer one while its job was running."""
         with self._tx() as c:
-            c.execute("UPDATE accounts SET person_file=NULL, person_at=NULL WHERE id=? AND person_file=?",
-                      (user_id, file_id))
+            c.execute("UPDATE accounts SET person_file=NULL, person_at=NULL, person_check=NULL "
+                      "WHERE id=? AND person_file=?", (user_id, file_id))
 
     def forget_old_photos(self) -> None:
         with self._tx() as c:
-            c.execute("UPDATE accounts SET person_file=NULL, person_at=NULL WHERE person_at < ?",
-                      (time.time() - PERSON_TTL,))
+            self._forget_expired(c)
+
+    @staticmethod
+    def _forget_expired(c) -> None:
+        """`person_at` stays: a time without a photo means that the photo ran out, not that the customer removed it."""
+        c.execute("UPDATE accounts SET person_file=NULL, person_check=NULL WHERE person_file IS NOT NULL "
+                  "AND person_at < ?", (time.time() - PERSON_TTL,))
 
     # support actions from the admin panel
     def wallet(self, account: int) -> sqlite3.Row | None:

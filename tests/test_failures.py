@@ -9,11 +9,12 @@ import requests
 
 from bepoosh import texts
 from bepoosh.ai.provider import Provider
-from bepoosh.ai.replies import Cost, ProviderError, TryOn, Verdict
+from bepoosh.ai.replies import Check, Cost, ProviderError, TryOn
 from bepoosh.bot import run_all
 from bepoosh.config import load
 from bepoosh.messenger import MessengerError
-from helpers import ADMIN, Stop, consent, jpeg, msg, paid, press, ready, reserve, top_up, try_on
+from helpers import (ADMIN, Stop, consent, go_on, jpeg, later, msg, paid, paying, press, ready, reserve, send, top_up,
+                     try_on)
 
 
 def run_batches(bot, *batches):
@@ -187,7 +188,7 @@ def test_wallet_that_does_not_add_up_alerts_admin_once(env, monkeypatch):
 
 def test_unknown_provider_cost_alerts_admin(env):
     bot, bale, ai, db = env
-    ai.verdict, ai.result = Verdict(), TryOn(b"R", Cost())
+    ai.result = TryOn(b"R", Cost())
     consent(bot)
     try_on(bot)
     assert any("estimated_cost" in t for t in bale.texts(ADMIN))
@@ -204,13 +205,13 @@ def test_image_timeout_is_not_sent_twice_but_the_cheap_check_is():
         def get(self, *a, **kw):
             raise requests.ConnectionError()
 
-    for method, calls in (("try_on", 1), ("check", 2)):
+    for method, photos, calls in (("try_on", 2, 1), ("check_item", 1, 2)):
         http = Slow()
         provider = Provider("K", "http://x", "m", "v", session=http)
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr("time.sleep", lambda s: None)
             with pytest.raises(ProviderError) as e:
-                getattr(provider, method)(jpeg(), jpeg())
+                getattr(provider, method)(*[jpeg()] * photos)
         assert e.value.kind == "busy" and http.calls == calls, method
 
 
@@ -258,8 +259,8 @@ def test_waiting_time_is_honest_when_others_are_ahead(env):
 def test_old_job_does_not_erase_a_newer_photo(env):
     bot, bale, ai, db = env
     consent(bot)
-    for verdict, files in ((Verdict("multiple", "ok"), ("p1", "g1")), (Verdict(), ("gone", "g1"))):
-        ai.verdict = verdict
+    for seen, files in ((Check("multiple"), ("p1", "g1")), (Check(), ("gone", "g1"))):
+        ai.person = seen
         db.set_person(1, "new")
         job, _ = reserve(db, 1)
         bot.run_job(job, 1, *files)
@@ -315,3 +316,90 @@ def test_trial_topup_cannot_be_on_with_a_real_wallet(tmp_path, monkeypatch, toke
         load(str(env_file))
     env_file.write_text("BALE_WALLET_TOKEN=WALLET-TEST-1\nTEST_TOPUP=1\n")
     assert load(str(env_file)).test_topup
+
+
+# ---- the first look at a photo
+
+@pytest.mark.parametrize("error", [ProviderError("busy", "x"), ProviderError("account", "x"), ValueError("bug")])
+def test_a_failed_look_never_stops_the_customer(env, error):
+    bot, bale, ai, db = env
+    consent(bot)
+    ai.error = error
+    send(bot, "p1")
+    assert bale.texts(1)[-1] == texts.GOT_PERSON and db.user(1)["person_file"] == "p1"
+    assert bool(bale.texts(ADMIN)) == (getattr(error, "kind", "") == "account")
+    ai.error = None
+    send(bot, "g1")
+    assert ai.checked == ["person", "person", "item"] and len(bale.photos) == 1  # the job makes up for it
+
+
+def test_a_lost_download_never_stops_the_customer(env):
+    bot, bale, ai, db = env
+    consent(bot)
+    real = bale.download
+    bale.download = lambda f: (_ for _ in ()).throw(MessengerError("download", 0, "ConnectionError"))
+    send(bot, "p1")
+    assert bale.texts(1)[-1] == texts.GOT_PERSON and db.user(1)["person_file"] == "p1"
+    bale.download = real
+
+
+def test_after_a_restart_the_button_asks_for_the_photo(env):
+    bot, bale, ai, db = paying(env)
+    ai.item = Check(advice="cut")
+    try_on(bot)
+    bot._held.clear()
+    press(bot, 1, go_on(bale))
+    assert bale.texts(1)[-1] == texts.GOT_PERSON and not bale.photos
+
+
+def test_a_broken_photo_of_the_person_found_by_the_job_is_forgotten(env):
+    """It used to stay, so every garment after it failed for the same reason."""
+    bot, bale, ai, db = paying(env)
+    bale.files["p1"] = b"junk"
+    db.set_person(1, "p1")
+    send(bot, "g1")
+    assert db.user(1)["person_file"] is None and db.user(1)["balance"] == 50_000
+    assert bale.texts(1)[-1] == texts.UNREADABLE + " " + texts.REFUNDED
+
+
+def test_a_restart_during_the_first_look_does_not_leave_the_customer_waiting(env):
+    bot, bale, ai, db = env
+    for user in (1, 2, 3):
+        consent(bot, user)
+    bot.quick = type("Killed", (), {"submit": staticmethod(lambda fn, *a: None)})()
+    send(bot, "p1", 1)
+    db.set_person(2, "g1")
+    db.keep_check(2, "g1", "null")  # had its answer before the restart
+    before = len(bale.sent)
+    run_batches(bot)
+    assert bale.sent[before:] == [(1, texts.GOT_PERSON, None)]
+
+
+def test_the_end_of_a_job_does_not_hide_the_next_one(env):
+    """The next job may begin the moment this one is closed, before its thread is done."""
+    bot, bale, ai, db = paying(env)
+    receipt = bot.receipt
+    bot.receipt = lambda *a: (bot._working.__setitem__(1, "next"), receipt(*a))[1]
+    try_on(bot)
+    assert len(bale.photos) == 1 and bot._working == {1: "next"}
+
+
+def test_photos_are_forgotten_within_a_minute_or_so_not_at_the_hourly_cleaning(env, monkeypatch):
+    bot, bale, ai, db = env
+    consent(bot)
+    send(bot, "p1")
+
+    def updates(offset, calls=[]):
+        calls.append(1)
+        if len(calls) > 2:
+            raise Stop
+        later(monkeypatch, 11 * 60)
+        if len(calls) > 1:
+            raise MessengerError("getUpdates", 0, "ConnectionError")  # also while the messenger is down
+        return []
+
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    bot.api.updates = updates
+    with pytest.raises(Stop):
+        run_all([bot])
+    assert db._one("SELECT person_file FROM accounts")[0] is None

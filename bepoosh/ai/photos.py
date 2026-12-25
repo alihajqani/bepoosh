@@ -23,6 +23,7 @@ def prepare(data: bytes) -> bytes:
         width, height = image.size
         if width * height > MAX_PIXELS or min(width, height) < MIN_SIDE:
             raise BadImage(f"size {width}x{height}")
+        image.draft("RGB", (2 * MAX_SIDE, 2 * MAX_SIDE))  # a 48 MP JPEG took 420 MB of memory without this
         image = ImageOps.exif_transpose(image)
         if image.mode in ("RGBA", "LA", "P"):
             image = image.convert("RGBA")

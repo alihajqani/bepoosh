@@ -1,5 +1,4 @@
 """A customer lets the team see the photos of a bad result for one day, and gets a small reward."""
-import time
 from dataclasses import replace
 
 import pytest
@@ -9,7 +8,7 @@ from bepoosh.accounts import TELEGRAM
 from bepoosh.bot import Bot
 from bepoosh.config import check_ranges, for_telegram, load
 from bepoosh.messenger import MessengerError
-from helpers import ADMIN, FakeMessenger, consent, press, say, share_phone, accept, top_up, try_on
+from helpers import ADMIN, FakeMessenger, accept, consent, inline, later, press, say, share_phone, top_up, try_on
 
 REWARD = 5_000
 HOUR = 3600
@@ -33,11 +32,6 @@ def buttons(bale):
 
 def to_admin(bale):
     return [photo for chat, photo in bale.photos if chat == ADMIN]
-
-
-def later(monkeypatch, seconds):
-    now = time.time()
-    monkeypatch.setattr("time.time", lambda: now + seconds)
 
 
 def refuse_delete(bale, error):
@@ -119,7 +113,8 @@ def test_one_reward_a_day_and_nobody_is_paid_less_than_promised(env, monkeypatch
 def test_the_daily_reward_belongs_to_the_phone_number(cfg, db, env):
     bot, bale, ai, _ = env
     telegram = Bot(for_telegram(cfg), FakeMessenger(), db, ai, "tg", TELEGRAM, bot.hub)
-    telegram.pool, telegram.api.files = bot.pool, dict(bale.files)
+    inline(telegram)
+    telegram.api.files = dict(bale.files)
     first = paid_try(env)
     accept(telegram, 7)
     share_phone(telegram, 7, "09120000001")
@@ -132,7 +127,8 @@ def test_the_daily_reward_belongs_to_the_phone_number(cfg, db, env):
 def test_photos_from_telegram_reach_the_admin_in_bale(cfg, db, env):
     bot, bale, ai, _ = env
     telegram = Bot(for_telegram(cfg), FakeMessenger(), db, ai, "tg", TELEGRAM, bot.hub)
-    telegram.pool, telegram.api.files = bot.pool, dict(bale.files)
+    inline(telegram)
+    telegram.api.files = dict(bale.files)
     consent(telegram, 7)
     try_on(telegram, 7)
     bale.files.clear()  # a file id of one bot is worth nothing to the other
@@ -175,14 +171,25 @@ def test_photos_leave_the_admin_chat_within_a_day(env, monkeypatch):
     assert bale.deleted() == [(ADMIN, 2), (ADMIN, 3), (ADMIN, 4)]
 
 
-def test_file_ids_are_forgotten_after_a_day(env, monkeypatch):
+def test_without_permission_file_ids_are_forgotten_after_ten_minutes(env, monkeypatch):
     bot, bale, ai, db = env
     job = paid_try(env)
-    later(monkeypatch, 24 * HOUR + 60)
-    bot.housekeeping()
+    later(monkeypatch, 11 * 60)
+    press(bot, 1, f"share:{job}:1")  # too late, even before the cleaning
+    assert bale.texts(1)[-1] == texts.SHARE_LATE and not db._one("SELECT COUNT(*) FROM grants WHERE job IS NOT NULL")[0]
+    bot.forget_photos()
     assert db._one("SELECT COUNT(*) FROM samples")[0] == 0
     press(bot, 1, f"bad:{job}")
     assert bale.texts(1)[-1] == texts.SHARE_LATE
+
+
+def test_with_permission_file_ids_stay_for_a_day(env, monkeypatch):
+    bot, bale, ai, db = env
+    press(bot, 1, f"share:{paid_try(env)}:1")
+    for hours, left in ((23, 1), (2, 0)):
+        later(monkeypatch, hours * HOUR)
+        bot.forget_photos()
+        assert db._one("SELECT COUNT(*) FROM samples")[0] == left
 
 
 def test_delete_my_photo_also_takes_back_what_was_shared(env):

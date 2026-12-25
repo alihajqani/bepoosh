@@ -5,7 +5,7 @@ import pytest
 from PIL import Image
 
 from bepoosh.ai.photos import BadImage, prepare
-from bepoosh.ai.replies import Cost, ProviderError, Verdict, parse_cost, parse_image, parse_verdict
+from bepoosh.ai.replies import Check, Cost, ProviderError, parse_check, parse_cost, parse_image
 from bepoosh.config import load, parse_topups
 from helpers import jpeg
 
@@ -53,12 +53,19 @@ def test_prepare_flattens_transparency():
     assert min(pixel) > 240  # transparent became white, not black
 
 
-def test_verdict_fails_closed():
-    assert parse_verdict('```json\n{"person":"ok","garment":"ok"}\n```') == Verdict()
-    assert parse_verdict('{"person":"minor","garment":"ok"}').ok is False
-    for bad in ("sorry I cannot", '{"person":"ok"}', '{"person":"maybe","garment":"ok"}', ""):
+def test_the_safety_check_fails_closed():
+    assert parse_check('```json\n{"person":"ok","photo":"good"}\n```', "person") == Check()
+    assert parse_check('{"person":"minor"}', "person").problem == "minor"
+    for bad in ("sorry I cannot", '{"photo":"good"}', '{"person":"maybe"}', '{"person":"underwear"}', ""):
         with pytest.raises(ProviderError):
-            parse_verdict(bad)
+            parse_check(bad, "person")
+
+
+def test_the_advice_fails_open():
+    """An answer we do not know must not stand between a customer and a try-on."""
+    assert parse_check('{"garment":"ok","photo":"several"}', "garment").advice == "several"
+    for odd in ('"nice"', "null", "7", '["cut"]', '"turned"'):  # the last one is said about people only
+        assert parse_check('{"garment":"ok","photo":%s}' % odd, "garment") == Check()
 
 
 def test_parse_image():

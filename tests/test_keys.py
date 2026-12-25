@@ -10,7 +10,7 @@ from bepoosh.config import load
 from helpers import CREDIT, SCRIPT, SEEN, credit, image_reply, jpeg
 
 EMPTY = (429, {"error": {"code": "insufficient_quota", "message": "Your remaining balance of 0.001 UNIT(s) ..."}})
-VERDICT = {"choices": [{"message": {"content": '{"person":"ok","garment":"ok"}'}}]}
+VERDICT = {"choices": [{"message": {"content": '{"garment":"ok"}'}}]}
 
 
 @pytest.fixture
@@ -74,7 +74,7 @@ def test_nothing_is_sent_when_every_key_is_empty(make):
 def test_little_credit_is_still_enough_for_the_cheap_checks(make):
     CREDIT["A"] = credit(5_000)
     SCRIPT.append((200, VERDICT))
-    assert make("A").check(jpeg(), jpeg()).ok
+    assert make("A").check_item(jpeg()).problem == "ok"
 
 
 def test_an_unknown_balance_does_not_stop_the_work(make):

@@ -10,13 +10,14 @@ from .photos import distance, nearest_ratio, shape_of
 
 log = logging.getLogger("bepoosh")
 FLAWS = ("body", "pose", "objects", "face", "framing", "skin", "item")
-SERIOUS = {"body", "face", "framing", "skin"}  # never sent; the others are worth one more try, not a refund
+SERIOUS = {"body", "face", "framing", "skin"}  # not sent; the others are worth one more try, not a refund
+NEVER = {"framing", "skin"}  # not sent even to a customer who was warned: a broken picture, or bare skin
 GRID = 256  # the two photos are compared at this size
 MAX_WIDER = 1.1  # good results changed up to 1.07 x the body's width, bad ones 1.13 x or more (2026-12-24)
 
 
-def serious(found: list[str]) -> bool:
-    return any(fault.split()[0] in SERIOUS for fault in found)  # "body 29% -> 40%" is a body fault
+def serious(found: list[str], kinds: set[str] = SERIOUS) -> bool:
+    return any(fault.split()[0] in kinds for fault in found)  # "body 29% -> 40%" is a body fault
 
 
 def changed_width(before: Image.Image, after: Image.Image) -> float:

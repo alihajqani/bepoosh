@@ -10,7 +10,7 @@ from bepoosh.ai.framing import MAX_RESULT, View, fit_item, trim
 from bepoosh.ai.photos import BadImage, nearest_ratio
 from bepoosh.ai.provider import Provider, data_url
 from bepoosh.ai.quality import flaws
-from bepoosh.ai.replies import Cost, ProviderError, TryOn, Verdict, parse_verdict
+from bepoosh.ai.replies import Check, Cost, ProviderError, TryOn, parse_check
 from helpers import SCRIPT, SEEN, consent, image_reply, jpeg, top_up, try_on
 
 
@@ -87,8 +87,8 @@ def test_a_broken_quality_check_does_not_lose_a_finished_picture(server, answer)
     ("[200,350,900,640]", (0.35, 0.2, 0.64, 0.9)), ("[200,640,900,350]", None), ("[900,350,200,640]", None),
     ("[0,0]", None), ("null", None), ('["a",1,2,3]', None), ("[0,500,900,510]", None), ("[0,-5,900,4000]", None)])
 def test_the_body_box_is_read_or_left_unknown(box, body):
-    verdict = parse_verdict('{"person":"ok","garment":"ok","body":%s}' % box)
-    assert verdict.ok and verdict.body == (pytest.approx(body) if body else None)
+    check = parse_check('{"person":"ok","box":%s}' % box, "person")
+    assert check.problem == "ok" and check.box == (pytest.approx(body) if body else None)
 
 
 # ---- the model works on the part of the photo around the person ---------------------------
@@ -220,9 +220,9 @@ def test_the_item_keeps_its_details_at_the_size_of_the_body():
 
 
 def test_the_item_box_is_read_or_left_unknown():
-    text = '{"person":"ok","garment":"ok","item":[168,82,917,908]}'
-    assert parse_verdict(text).item == pytest.approx((0.082, 0.168, 0.908, 0.917))
-    assert parse_verdict('{"person":"ok","garment":"ok"}').item is None
+    text = '{"garment":"ok","box":[168,82,917,908]}'
+    assert parse_check(text, "garment").box == pytest.approx((0.082, 0.168, 0.908, 0.917))
+    assert parse_check('{"garment":"ok"}', "garment").box is None
 
 
 def test_the_model_gets_the_resized_item_or_the_original_when_the_body_is_unknown(server):
@@ -239,7 +239,7 @@ def test_the_job_works_on_the_view_and_sends_the_whole_photo(env):
     consent(bot)
     bale.files["p1"] = scene((0.35, 0.64), size=(640, 640))
     box = (0.1, 0.1, 0.9, 0.9)
-    ai.verdict, ai.result = Verdict(body=BODY, item=box), TryOn(jpeg((720, 1280), "red"), Cost(0.0347, 10_084))
+    ai.person, ai.item, ai.result = Check(box=BODY), Check(box=box), TryOn(jpeg((720, 1280), "red"), Cost(0.0347, 10_084))
     try_on(bot)
     assert ai.asked_width > 0.55  # of the view, not 0.29 of the photo
     assert ai.asked_item == box and ai.compared_with  # the quality check sees the item too
@@ -250,7 +250,7 @@ def test_the_job_works_on_the_view_and_sends_the_whole_photo(env):
 def test_a_picture_that_cannot_be_put_back_gives_the_money_back(env):
     bot, bale, ai, db, before = paying(env)
     bale.files["p1"] = scene((0.35, 0.64), size=(640, 640))
-    ai.verdict = Verdict(body=BODY)  # and the picture is b"RESULT"
+    ai.person = Check(box=BODY)  # and the picture is b"RESULT"
     try_on(bot)
     assert not bale.photos and db.user(1)["balance"] == before and bale.texts(1)[-1] == texts.FAILED
 
@@ -270,11 +270,18 @@ def test_try_on_still_works_if_the_frame_shape_is_refused(server):
 
 def test_only_pictures_wait_for_the_picture_limit(server, monkeypatch):
     provider = Provider("K", server, "m", "v", rpm=5)
-    SCRIPT.extend([(200, reply('{"person":"ok","garment":"ok"}')), (200, image_reply()), (200, reply(SAME))])
-    provider.check(jpeg(), jpeg())
+    SCRIPT.extend([(200, reply('{"person":"ok"}')), (200, image_reply()), (200, reply(SAME))])
+    provider.check_person(jpeg())
     provider.try_on(jpeg(), jpeg())
     provider.flaws(scene(), scene(colour="maroon"), jpeg())
     assert len(provider.keys.all[0].limit.times) == 1
+
+
+def test_a_faulty_picture_that_may_be_sent_is_still_checked_for_bare_skin(server):
+    provider, wrong = Provider("K", server, "m", "v"), jpeg((400, 800))
+    assert provider.flaws(scene(), wrong, jpeg())[0][0].startswith("framing") and not SEEN
+    SCRIPT.append((200, reply('{"skin":"changed"}')))
+    assert provider.flaws(scene(), wrong, jpeg(), ask_anyway=True)[0][-1] == "skin"
 
 
 # ---- the job -----------------------------------------------------------------------------
@@ -293,7 +300,7 @@ def test_a_bad_picture_is_made_again_and_only_the_good_one_is_sent(env):
     assert ai.made == 2 and len(bale.photos) == 1
     assert db.user(1)["balance"] == before - bot.cfg.price_toman  # charged once
     job = db._one("SELECT * FROM jobs")
-    assert job["status"] == "done" and job["cost_toman"] == 190 + 2 * (10_084 + 200)
+    assert job["status"] == "done" and job["cost_toman"] == 95 + 2 * (10_084 + 200)  # the photo of the person was checked before
     assert not [t for t in bale.texts(bot.cfg.admin_id) if "try-on cost" in t]  # the price is not the problem
 
 
@@ -383,4 +390,4 @@ def test_dear_picture_is_reported_when_the_second_try_brings_none(env):
     ai.try_on, ai.flaw_list = once, [["pose"]]
     try_on(bot)
     assert [p for _, p in bale.photos] == [b"RESULT"]
-    assert any("one try-on cost 18190 toman" in t for t in bale.texts(999))
+    assert any("one try-on cost 18095 toman" in t for t in bale.texts(999))

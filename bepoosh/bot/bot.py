@@ -74,6 +74,8 @@ class Bot(Polling, Signup, TryOns, Shops, AdminPanel):
             return None if args else self.api.send(user_id, texts.CODE_HELP)
         if command in ("/wallet", "/balance", "/buy"):
             return self.show_wallet(user_id)
+        if command in ("/me", "/delete"):
+            self.drop_held(user_id)
         if command == "/me":
             self.db.set_person(user_id, None)
             return self.api.send(user_id, texts.PERSON_RESET, markup=self.keyboard(user_id))
@@ -109,7 +111,10 @@ class Bot(Polling, Signup, TryOns, Shops, AdminPanel):
                 self.api.send(user_id, texts.ACCEPTED)
             else:
                 self.ask_phone(user_id)
+        elif data.startswith("anyway:"):
+            self.go_on(user_id, data[7:])
         elif data == "newme":
+            self.drop_held(user_id)
             self.db.set_person(user_id, None)
             self.api.send(user_id, texts.PERSON_RESET)
         elif data.startswith(("bad:", "share:", "noshare:")):

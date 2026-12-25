@@ -1,4 +1,4 @@
-"""A photo arrives: remember the person, or reserve the charge and make the try-on in a worker thread."""
+"""A photo arrives: look at the person, or reserve the charge and make the try-on in a worker thread."""
 from __future__ import annotations
 
 import logging
@@ -7,8 +7,9 @@ import math
 from .. import texts
 from ..ai.fitting import Fitting, NotGood
 from ..ai.photos import BadImage, prepare
-from ..ai.replies import ProviderError, Verdict
+from ..ai.replies import Check, ProviderError
 from ..messenger import MessengerError
+from .first_look import FirstLook, Held, known, read_check
 from .menu import button
 from .payments import Payments
 from .sharing import Sharing
@@ -25,7 +26,7 @@ class Unusable(Exception):
         self.notice = notice
 
 
-class TryOns(Payments, Sharing):
+class TryOns(Payments, Sharing, FirstLook):
     @staticmethod
     def _photo_id(msg: dict) -> str | None:
         if msg.get("photo"):
@@ -35,21 +36,52 @@ class TryOns(Payments, Sharing):
         return document.get("file_id") if document.get("mime_type") in IMAGE_MIMES else None
 
     def on_photo(self, user_id: int, file_id: str) -> None:
+        self.drop_held(user_id)
         user = self.db.user(user_id)
-        person = user["person_file"]
-        if not person:
-            self.db.set_person(user_id, file_id)
+        if user["person_file"]:
+            self.start(user_id, user["person_file"], file_id, read_check(user))
+            return
+        if user["person_at"]:  # it ran out, and this may well be a garment
+            self._safe_send(user_id, texts.EXPIRED, [[button(texts.BTN_NEW_PERSON, "newme")]])
+        self.new_person(user_id, file_id)
+
+    def go_on(self, user_id: int, token: str) -> None:
+        """The customer uses the photos we advised against, and pays for the picture, good or not.
+
+        Only the advice is skipped, no safety check is.
+        """
+        held, user = self.held(user_id), self.db.user(user_id)
+        if not held or held.token != token:
+            waiting = texts.GOT_PERSON if user["person_file"] else texts.ASK_PERSON
+            return self.api.send(user_id, texts.BUSY if user_id in self._working else waiting)
+        if not held.garment and not held.check:  # tiny, dark or blurred: the AI has not seen it yet
+            self.drop_held(user_id)
+            return self.new_person(user_id, held.person, accept=True)
+        if user["person_file"] != held.person:
+            self.db.set_person(user_id, held.person)
+            if held.check:
+                self.keep_check(user_id, held.person, held.check)
+        if not held.garment:
+            self.drop_held(user_id)
             return self.api.send(user_id, texts.GOT_PERSON)
+        if self.start(user_id, held.person, held.garment, held.check, accept=True):
+            self.drop_held(user_id)
+
+    def start(self, user_id: int, person: str, garment: str, seen: Check | None, accept: bool = False) -> bool:
+        """Reserve the charge and open a job, or say why not. `seen`: the first look at the person, if there was one."""
         job_id, reason = self.db.reserve(user_id, self.cfg.daily_free_limit, self.cfg.daily_user_attempts,
                                          self.cfg.price_toman)
         if job_id is None:
-            return self.refuse(user_id, reason)
+            self.refuse(user_id, reason)
+            return False
+        self._working[user_id] = person
         try:
             self.api.call("sendChatAction", chat_id=user_id, action="upload_photo", retries=0)
         except MessengerError:
             pass
         self._safe_send(user_id, texts.working(self.wait_minutes()))
-        self.pool.submit(self.run_job, job_id, user_id, person, file_id)
+        self.pool.submit(self.run_job, job_id, user_id, person, garment, seen, accept)
+        return True
 
     def wait_minutes(self) -> int:
         """Rough wait for the newest job. AvalAI's request limit is the bottleneck: up to 2 pictures per try-on."""
@@ -63,24 +95,32 @@ class TryOns(Payments, Sharing):
             return self.show_wallet(user_id, texts.FREE_FULL)
         self.api.send(user_id, texts.BUSY if reason == "busy" else texts.TOO_MANY)
 
-    def run_job(self, job_id: int, user_id: int, person_file: str, garment_file: str) -> None:
+    def run_job(self, job_id: int, user_id: int, person_file: str, garment_file: str, seen: Check | None = None,
+                accept: bool = False) -> None:
         """Runs in a worker thread. Every way out closes the job, and all but "done" give the charge back."""
         fitting = Fitting(self.ai, f"job {job_id}")
         status, reason, notice, buttons = "failed", "", texts.FAILED, None
         try:
-            verdict = fitting.check(*self.load_photos(user_id, person_file, garment_file))
-            if verdict.ok:
+            photos, user = self.load_photos(user_id, person_file, garment_file), self.db.user(user_id)
+            if not seen and user["person_file"] == person_file:
+                seen = read_check(user)  # looked at while this job was waiting
+            good = fitting.check(*photos, seen, accept)
+            if fitting.person.fine and not seen:
+                self.keep_check(user_id, person_file, fitting.person)
+            if good:
                 sent = self.api.send_photo(user_id, fitting.make(), None)
                 status = "done"
-                if self.db.finish(job_id, "done", "", fitting.cost.usd, fitting.cost.toman):
+                if self.close(job_id, user_id, "done", "", fitting):
                     notice = self.receipt(job_id, user_id)
+                    if not fitting.best:
+                        notice = texts.WARNED_RESULT + "\n\n" + notice
                     buttons = [[button(texts.BTN_NEW_PERSON, "newme")]]
                     self.watch_costs(fitting)
                     buttons = self.bad_result_button(job_id, user_id, person_file, garment_file,
                                                      self._photo_id(sent or {})) + buttons
             else:
-                status, reason = "rejected", f"{verdict.person}/{verdict.garment}"
-                notice = self.rejection(user_id, person_file, verdict)
+                status = "rejected"
+                reason, notice, buttons = self.rejection(user_id, person_file, garment_file, fitting)
         except Unusable as error:
             reason, notice = str(error)[:300], error.notice
             log.warning("job %s failed: %s", job_id, reason)
@@ -101,10 +141,14 @@ class TryOns(Payments, Sharing):
             log.exception("job %s crashed", job_id)
         finally:
             if status != "done":
-                self.db.finish(job_id, status, reason, fitting.cost.usd, fitting.cost.toman)
+                self.close(job_id, user_id, status, reason, fitting)
         self._safe_send(user_id, notice, buttons)
         if status == "done":
             self.maybe_offer_buy(user_id)
+
+    def close(self, job_id: int, user_id: int, status: str, reason: str, fitting: Fitting) -> bool:
+        self._working.pop(user_id, None)  # first: once the job is closed, the next one may begin
+        return self.db.finish(job_id, status, reason, fitting.cost.usd, fitting.cost.toman)
 
     def load_photos(self, user_id: int, person_file: str, garment_file: str) -> tuple[bytes, bytes]:
         """Both photos, cleaned for the AI."""
@@ -115,18 +159,37 @@ class TryOns(Payments, Sharing):
                 raise
             self.db.forget_person(user_id, person_file)
             raise Unusable(error, texts.FILE_GONE) from error
+        try:
+            person = prepare(person)
+        except BadImage as error:
+            self.db.forget_person(user_id, person_file)
+            raise Unusable(error, texts.UNREADABLE + " " + texts.REFUNDED) from error
         garment = self.api.download(garment_file)
         try:
-            return prepare(person), prepare(garment)
+            return person, prepare(garment)
         except BadImage as error:
             raise Unusable(error, texts.BAD_PHOTO) from error
 
-    def rejection(self, user_id: int, person_file: str, verdict: Verdict) -> str:
-        """Why the safety check said no. A refused photo of the person is forgotten; a refused item is not kept."""
-        if verdict.person == "ok":
-            return texts.GARMENT_PROBLEMS[verdict.garment] + " " + texts.REFUNDED
-        self.db.forget_person(user_id, person_file)
-        return texts.OWN_PROBLEMS[verdict.person] + " " + texts.REFUNDED
+    def rejection(self, user_id: int, person_file: str, garment_file: str, fitting: Fitting) -> tuple[str, str, list | None]:
+        """The first look stopped the job: the reason for our records, what the customer reads, and the buttons.
+
+        A photo of the person that will not do is forgotten, so the next photo is taken as the new one.
+        """
+        about_person = not fitting.person.fine
+        check: Check = fitting.person if about_person else fitting.item
+        user = self.db.user(user_id)
+        if about_person:
+            self.db.forget_person(user_id, person_file)
+        reason = f"{'person' if about_person else 'item'}: {check.advice if check.problem == 'ok' else check.problem}"
+        if check.problem != "ok":
+            notice = (texts.OWN_PROBLEMS if about_person else texts.GARMENT_PROBLEMS)[check.problem]
+        elif user["person_file"] != person_file:  # replaced, deleted or run out meanwhile: nothing to go on with
+            notice = (texts.WEAK_PERSON if about_person else texts.WEAK_ITEM)[check.advice]
+        else:
+            notice = texts.better_person(check.advice, again=True) if about_person else texts.better_item(check.advice)
+            return reason, notice, self.hold(user_id, Held(person_file, user["person_at"], known(fitting.person),
+                                                           garment_file))
+        return reason, notice + " " + texts.REFUNDED, None
 
     def receipt(self, job_id: int, user_id: int) -> str:
         user, job = self.db.user(user_id), self.db.job(job_id)
@@ -139,5 +202,5 @@ class TryOns(Payments, Sharing):
         if each > self.cfg.price_toman * 0.6:
             self.alert("margin", f"one try-on cost {int(each)} toman against a price of "
                                  f"{self.cfg.price_toman}: check the dollar rate or the price")
-        if not fitting.best.cost.toman:
+        if not fitting.sent.cost.toman:
             self.alert("cost", "AvalAI sent no estimated_cost: the real cost and margin are unknown")

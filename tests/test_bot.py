@@ -1,4 +1,4 @@
-from bepoosh.ai.replies import Cost, ProviderError, TryOn, Verdict
+from bepoosh.ai.replies import Check, Cost, ProviderError, TryOn
 from bepoosh.bot.signup import iran_mobile
 from bepoosh.messenger import MessengerError
 from helpers import accept, consent, msg, paid, share_phone, top_up, try_on
@@ -32,7 +32,7 @@ def test_picks_largest_photo_size(env):
 
 def test_rejected_garment_refunds_and_keeps_person(env):
     bot, bale, ai, db = env
-    ai.verdict = Verdict("ok", "underwear")
+    ai.item = Check("underwear")
     consent(bot)
     try_on(bot)
     assert not bale.photos and db.user(1)["free"] == 2 and db.user(1)["person_file"] == "p1"
@@ -41,7 +41,7 @@ def test_rejected_garment_refunds_and_keeps_person(env):
 
 def test_minor_blocks_and_forgets_person_photo(env):
     bot, bale, ai, db = env
-    ai.verdict = Verdict("minor", "ok")
+    ai.person = Check("minor")
     consent(bot)
     try_on(bot)
     assert not bale.photos and db.user(1)["free"] == 2 and db.user(1)["person_file"] is None
@@ -81,7 +81,7 @@ def test_bad_image_bytes(env):
     bale.files["g1"] = b"junk"
     consent(bot)
     try_on(bot)
-    assert db.user(1)["free"] == 2 and ai.checked == 0  # junk never reached the provider
+    assert db.user(1)["free"] == 2 and ai.checked == ["person"]  # junk never reached the provider
 
 
 def test_topup_flow_and_charging(env):
@@ -118,7 +118,7 @@ def test_wallet_pays_after_free_tries_and_shows_what_was_charged(env):
     assert "۲۵٬۰۰۰ تومان از کیف پول کم شد" in [t for t in bale.texts(1) if "کم شد" in t][-1]
     jobs = db._conn.execute("SELECT kind, charged, cost_toman FROM jobs ORDER BY id").fetchall()
     assert [(j["kind"], j["charged"]) for j in jobs] == [("free", 0)] * 2 + [("paid", 25_000)] * 2
-    assert all(j["cost_toman"] == 10_274 for j in jobs)  # check 190 + try-on 10,084 recorded for every job
+    assert all(j["cost_toman"] == 10_179 for j in jobs)  # item check 95 + try-on 10,084 recorded for every job
     assert "topup:0" in str(bale.sent[-1][2])  # wallet empty: top-up offered
     bot.handle({"message": msg(1, photo="g1")})
     assert len(bale.photos) == 4 and "کافی نیست" in bale.texts(1)[-1]
@@ -146,7 +146,7 @@ def test_expensive_job_alerts_admin_about_margin(env):
     ai.result = TryOn(b"RESULT", Cost(0.06, 20_000))
     consent(bot)
     try_on(bot)
-    assert any("20190" in t for t in bale.texts(999))
+    assert any("20095" in t for t in bale.texts(999))
 
 
 def test_unmatched_payment_alerts_admin(env):

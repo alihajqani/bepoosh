@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import logging
 
+from .first_look import look_at_item, look_at_person
 from .framing import View
 from .provider import Provider
-from .quality import serious
-from .replies import Cost, ProviderError, TryOn, Verdict
+from .quality import NEVER, serious
+from .replies import Check, Cost, ProviderError, TryOn
 
 log = logging.getLogger("bepoosh")
 PICTURES = 2  # a try-on that comes out wrong is made once more, then sent if its faults are small, or refunded
@@ -24,35 +25,52 @@ class Fitting:
         self.cost = Cost()
         self.made = 0  # pictures
         self.best: TryOn | None = None  # the latest picture without a serious fault
+        self.poor: TryOn | None = None  # the latest one with a fault that only a warned customer gets
+        self.person = self.item = Check()  # what the first look said
 
-    def check(self, person: bytes, garment: bytes) -> Verdict:
-        """Are these photos something we may work on? Both must come from `photos.prepare`."""
+    @property
+    def sent(self) -> TryOn | None:
+        return self.best or self.poor
+
+    def check(self, person: bytes, garment: bytes, seen: Check | None = None, accept: bool = False) -> bool:
+        """Can we make a good picture of these two? If not, `person` or `item` says why.
+
+        Both photos must come from `photos.prepare`. `seen`: the person was looked at before. `accept`: the customer
+        goes on against our advice.
+        """
         self._person, self._garment = person, garment
-        self._verdict = self._ai.check(person, garment)
-        self.cost += self._verdict.cost
-        return self._verdict
+        self.person = seen or look_at_person(self._ai, person, accept)
+        self.cost += self.person.cost
+        if not self.person.fine:
+            return False
+        self.item = look_at_item(self._ai, garment, accept)
+        self.cost += self.item.cost
+        return self.item.fine
 
     def make(self) -> bytes:
         """The customer's whole photo with the item on; call it after a good `check`."""
-        view = View(self._person, self._verdict.body)
+        view = View(self._person, self.person.box)
         faults: list[str] = []
+        warned = self.person.warned or self.item.warned
         while self.made < PICTURES:
             try:
-                result = self._ai.try_on(view.photo, self._garment, view.body_width, self._verdict.item)
+                result = self._ai.try_on(view.photo, self._garment, view.body_width, self.item.box)
             except ProviderError as error:
-                if not self.best:
+                if not self.sent:
                     raise
                 log.warning("%s: second try failed, the first picture is sent: %s", self._name, error)
                 break
             self.made += 1
             self.cost += result.cost
-            faults, price = self._ai.flaws(view.photo, result.image, self._garment, view.body_width)
+            faults, price = self._ai.flaws(view.photo, result.image, self._garment, view.body_width, warned)
             self.cost += price
             if not serious(faults):
                 self.best = result
+            elif warned and not serious(faults, NEVER):
+                self.poor = result
             if not faults:
                 break
             log.warning("%s: picture %s is not good enough: %s", self._name, self.made, ", ".join(faults))
-        if not self.best:
+        if not self.sent:
             raise NotGood("quality: " + ", ".join(faults))
-        return view.put_back(self.best.image)
+        return view.put_back(self.sent.image)

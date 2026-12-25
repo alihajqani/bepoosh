@@ -15,8 +15,8 @@ pay real money here, on phones, in Persian. Setup, flow, prices and what is stil
   parts it calls; `bot/bot.py` joins them and decides which part answers. Put new work in its topic's file.
 - `db/`: the only place that touches SQL, joined the same way in `db/__init__.py`. A new column goes in
   `ADDED_COLUMNS` in `db/schema.py` (existing databases are upgraded on start), not in `SCHEMA`.
-- `ai/`: the picture. `fitting.py` runs one try-on; `provider.py` and `keys.py` (AvalAI keys and their credit) are
-  its only files that touch the network.
+- `ai/`: the picture. `first_look.py` judges a photo before any picture is made; `fitting.py` runs one try-on;
+  `provider.py` and `keys.py` (AvalAI keys and their credit) are its only files that touch the network.
 - `messenger/`: `client.py` talks to Bale and Telegram; `hub.py` is what the bots share: links, alerts, sending to
   the other messenger; `relay.py` is the door where the Telegram gateway fetches and leaves photos.
 - `texts.py` is the only place with Persian text for users. Keep dependencies to `requests` and `Pillow`.
@@ -38,6 +38,7 @@ pay real money here, on phones, in Persian. Setup, flow, prices and what is stil
 - Reserve before the work, keep the charge only after the photo is delivered, give it back on every other path.
 - A balance changes only together with its record (`payments`, `grants` or `jobs`), in one `_tx()`. `DB.unbalanced()`
   checks this every hour; a new kind of movement must be added there too.
+- A customer who goes on after our warning pays for the picture, good or not. What is never sent is never charged.
 - Bale can send an update twice. Anything that adds money needs a unique key, like `payments.charge_id`.
 
 ## Before calling a change done
@@ -63,7 +64,7 @@ Business rules (price, commission, refunds, limits, what is kept about a user) a
 ## Data and secrets
 
 - Never print, copy or commit `.env`, `data/`, `results/` or `test_images/`: keys, phone numbers, photos of people.
-- Photos are never written to disk or logs by the bot; only file ids are kept, for 24 hours.
+- Photos are never written to disk or logs by the bot; only file ids are kept, for 10 minutes (`PERSON_TTL`).
 - The team sees a customer's photos only after the customer agrees (`bot/sharing.py`), in the admin's chat, for a day.
   Never widen this (longer, more people, a folder on the server) without the owner's decision and a new consent text.
 

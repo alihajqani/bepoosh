@@ -107,7 +107,6 @@ class Sharing(Base):
                                                          "If they are still in the chat, delete them by hand")
 
     def sharing_housekeeping(self) -> None:
-        self.db.forget_old_samples()
         self.pool.submit(self.remove_shown)
         if self.hub.admins:
             for row in self.db.samples_waiting():

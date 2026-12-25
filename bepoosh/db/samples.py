@@ -1,10 +1,12 @@
-"""Photos of a delivered try-on that the team may look at, if the customer agrees. Only file ids, for one day."""
+"""Photos of a delivered try-on that the team may look at, if the customer agrees.
+
+Only file ids: for 10 minutes while we wait for the permission, for one day with it."""
 from __future__ import annotations
 
 import sqlite3
 import time
 
-from .base import DAY, Base, day_start
+from .base import DAY, PERSON_TTL, Base, day_start
 
 SHOWN_FOR = 23 * 3600  # housekeeping runs every hour, so a photo is gone within the day we promise
 RETRY_AFTER = 600  # an older one that was not shown is not being sent right now
@@ -17,8 +19,10 @@ class Samples(Base):
                       "created_at) VALUES(?,?,?,?,?,?)", (job_id, account, person, garment, result, time.time()))
 
     def sample(self, job_id: int, account: int) -> sqlite3.Row | None:
-        return self._one("SELECT * FROM samples WHERE job_id=? AND account=? AND created_at>?",
-                         job_id, account, time.time() - DAY)
+        now = time.time()
+        return self._one("SELECT * FROM samples WHERE job_id=? AND account=? "
+                         "AND created_at > CASE WHEN agreed_at IS NULL THEN ? ELSE ? END",
+                         job_id, account, now - PERSON_TTL, now - DAY)
 
     def reward_due(self, job_id: int) -> bool:
         """Only a try-on paid from the wallet, and only once per wallet per day."""
@@ -76,7 +80,8 @@ class Samples(Base):
 
     def forget_old_samples(self) -> None:
         with self._tx() as c:
-            c.execute("DELETE FROM samples WHERE created_at<?", (time.time() - DAY,))
+            c.execute("DELETE FROM samples WHERE created_at < CASE WHEN agreed_at IS NULL THEN ? ELSE ? END",
+                      (time.time() - PERSON_TTL, time.time() - DAY))
 
     # messages with a customer's photo in the admin's chat
     def add_shown(self, chat: int, message_id: int, job_id: int, account: int) -> None:

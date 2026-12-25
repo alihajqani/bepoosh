@@ -6,7 +6,7 @@ import pytest
 from bepoosh.bot import Bot
 from bepoosh.config import Config
 from bepoosh.db import DB
-from helpers import CREDIT, SCRIPT, SEEN, FakeAI, FakeMessenger, Handler, jpeg
+from helpers import CREDIT, SCRIPT, SEEN, FakeAI, FakeMessenger, Handler, inline, photo
 
 
 @pytest.fixture(autouse=True)
@@ -30,9 +30,9 @@ def db():
 @pytest.fixture
 def env(cfg, db):
     bale, ai = FakeMessenger(), FakeAI()
-    bale.files = {"p1": jpeg(), "g1": jpeg(color="blue"), "g2": jpeg(color="green")}
+    bale.files = {"p1": photo(), "g1": photo(color="blue"), "g2": photo(color="green")}
     bot = Bot(cfg, bale, db, ai)
-    bot.pool = type("Inline", (), {"submit": staticmethod(lambda fn, *a: fn(*a))})()  # run jobs inline
+    inline(bot)
     return bot, bale, ai, db
 
 
