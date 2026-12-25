@@ -5,6 +5,7 @@ __pycache__/
 .venv/
 *.jpg
 *.png
+!brand/**/*.png
 results/
 test_images/
 *.jpeg

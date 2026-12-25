@@ -161,6 +161,10 @@ Known weak spots: a shirt that was tucked in is sometimes shown hanging out, and
 
 Put the real wallet token back, set `TEST_TOPUP=0`, and do not carry the test database over: its trial top-ups look like money and count as shop commission.
 
+## Logo and banners
+
+`brand/` has the logo and the banner that shops post with their link. `python3 brand/banner.py "NAME" --logo FILE` puts a shop's name and logo on the label; it needs Google Chrome and the fonts Lalezar and Vazirmatn, and is not used by the bot.
+
 ## Files
 
 ```
