@@ -99,10 +99,11 @@ def flaws(before: bytes, after: bytes, body: Box | None, item: bytes | None = No
     """Faults that need no AI: another frame shape, lost legs, or a body that grew past its old outline."""
     try:
         old, new = Image.open(io.BytesIO(before)), Image.open(io.BytesIO(after))
-        wanted, shape = shape_of(nearest_ratio(before)), old.width / old.height
-        if distance(new.width / new.height, wanted) > 0.05:
+        wanted, shape, made = shape_of(nearest_ratio(before)), old.width / old.height, new.width / new.height
+        lined_up = distance(made, shape) <= 0.03
+        if not lined_up and distance(made, wanted) > 0.05:  # the model may keep the photo's shape, not ours
             return [f"framing {new.width}x{new.height}"]
-        if not body or distance(shape, wanted) > 0.03:  # nothing to compare with, or the photos do not line up
+        if not body or not lined_up:  # nothing to compare with
             return []
         lost = lost_end(old, new, body, Image.open(io.BytesIO(item)) if item else None)
         changed, width = changed_width(old, new), body[2] - body[0]

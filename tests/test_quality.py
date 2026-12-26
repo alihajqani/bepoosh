@@ -55,6 +55,25 @@ def test_another_frame_shape_is_caught():
     assert "framing" in flaws(scene(), scene(colour="maroon", size=(800, 800)), BLOCK)[0]
 
 
+# photos in no shape the model can be asked for, and the same shape at the size a model returns
+OWN_SHAPES = [((777, 1280), (800, 1318)), ((460, 1000), (590, 1283)), ((1280, 615), (1500, 721))]
+
+
+@pytest.mark.parametrize("size, returned", OWN_SHAPES)
+def test_a_picture_in_the_shape_of_the_customers_photo_is_fine(size, returned):
+    """2026-12-26: asked for 9:16, the model kept the 777x1280 of the photo, and both pictures were refused."""
+    assert flaws(scene(size=size), scene(colour="maroon", size=returned), BLOCK) == []
+
+
+@pytest.mark.parametrize("size, returned", OWN_SHAPES)
+def test_the_body_is_still_compared_in_the_shape_of_the_customers_photo(size, returned):
+    assert "body" in flaws(scene(size=size), scene((0.25, 0.75), "maroon", size=returned), BLOCK)[0]
+
+
+def test_a_shape_that_is_neither_asked_for_nor_the_photos_own_is_refused():
+    assert "framing" in flaws(scene(size=(777, 1280)), scene(colour="maroon", size=(848, 1264)), BLOCK)[0]
+
+
 def test_unknown_body_width_or_unreadable_picture_does_not_condemn_it():
     assert flaws(scene(), scene((0.2, 0.8), "maroon"), None) == []
     assert flaws(scene(), b"not a picture", BLOCK) == []
